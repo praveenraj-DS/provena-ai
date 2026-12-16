@@ -6,7 +6,7 @@ Multi-tenant AI sales agent: answers from your website, docs &amp; CSVs with cli
 
 ```bash
 # 1. Create and activate an environment
-conda create -n provena python=3.12
+conda create -n provena python=3.15
 conda activate provena
 
 pip install fastapi uvicorn "pydantic[email]" pydantic-settings pytest
