@@ -1,6 +1,7 @@
 import { BookOpen, ChevronsUpDown, Home, LogOut, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
 
+import { ChatBubble } from '@/components/ChatBubble'
 import { Logo } from '@/components/Logo'
 import {
   DropdownMenu,
@@ -117,8 +118,9 @@ export function Shell({
             </button>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-8">{children}</main>
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 pb-24 md:p-8 md:pb-24">{children}</main>
       </div>
+      <ChatBubble />
     </div>
   )
 }

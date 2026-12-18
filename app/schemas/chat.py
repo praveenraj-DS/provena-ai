@@ -34,6 +34,8 @@ class Citation(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
+    # Only search these sources. Omitted means all sources.
+    source_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
 
 
 class ChatAnswer(BaseModel):

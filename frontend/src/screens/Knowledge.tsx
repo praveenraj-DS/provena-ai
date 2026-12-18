@@ -3,7 +3,6 @@ import { useRef, useState, type DragEvent, type FormEvent } from 'react'
 
 import { StatusBadge, TypeBadge } from '@/components/badges'
 import { PageHeader } from '@/components/Shell'
-import { TestChat } from '@/components/TestChat'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -23,14 +22,11 @@ export function KnowledgeScreen() {
     <>
       <PageHeader
         title="Knowledge"
-        description="What your assistant knows. Add documents, then try a question on the right."
+        description="What your assistant knows. Add documents, then try them with the chat button in the corner."
       />
-      <div className="grid items-start gap-4 xl:grid-cols-[1fr_400px]">
-        <div className="min-w-0 space-y-4">
-          <AddKnowledge />
-          <SourcesCard />
-        </div>
-        <TestChat className="xl:sticky xl:top-8" />
+      <div className="space-y-4">
+        <AddKnowledge />
+        <SourcesCard />
       </div>
     </>
   )
@@ -171,7 +167,7 @@ function SourceRow({ source: s }: { source: Source }) {
 
   return (
     <TableRow>
-      <TableCell className="max-w-[260px]">
+      <TableCell className="max-w-[420px]">
         <div className="flex items-center gap-2">
           {s.source_type === 'web' && <Globe className="size-4 shrink-0 text-muted-foreground" />}
           {s.url ? (

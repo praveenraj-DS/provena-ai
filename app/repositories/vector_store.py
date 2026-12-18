@@ -63,14 +63,17 @@ class VectorStore:
 
         await self._run(work)
 
-    async def search(self, query: str, top_k: int = 5) -> list[RetrievedChunk]:
-        """The chunks most similar to the query, best first."""
+    async def search(self, query: str, top_k: int = 5,
+                     source_ids: list[str] | None = None) -> list[RetrievedChunk]:
+        """The chunks most similar to the query, best first; optionally only
+        from the given sources."""
+        q: dict[str, Any] = {"top_k": top_k, "inputs": {TEXT_FIELD: query}}
+        if source_ids:
+            q["filter"] = {"source_id": {"$in": list(source_ids)}}
 
         def work():
             return self._index_factory().search(
-                namespace=NAMESPACE,
-                query={"top_k": top_k, "inputs": {TEXT_FIELD: query}},
-                fields=[TEXT_FIELD, *_META_FIELDS],
+                namespace=NAMESPACE, query=q, fields=[TEXT_FIELD, *_META_FIELDS],
             )
 
         res = await self._run(work)

@@ -27,9 +27,11 @@ class FakeSearch:
     def __init__(self, hits):
         self.hits, self.queries = hits, []
 
-    async def search(self, query, top_k=5):
+    async def search(self, query, top_k=5, source_ids=None):
         self.queries.append((query, top_k))
-        return self.hits[:top_k]
+        self.source_ids = source_ids
+        hits = [h for h in self.hits if not source_ids or h.metadata.source_id in source_ids]
+        return hits[:top_k]
 
 
 class FakeLLM:
@@ -167,3 +169,21 @@ def test_pinecone_hit_floats_become_ints():
 def test_label_is_serialized_and_single_line_is_compact():
     c = Citation(doc_name="a.csv", line_start=4, line_end=4)
     assert c.model_dump()["label"] == "a.csv · L4"
+
+
+# ---------- source selection ----------
+
+
+def test_only_selected_sources_are_searched():
+    pro = chunk(0, "Pro plan: $49.", source_id="pricing")
+    hr = chunk(1, "Leave policy: 20 days.", source_id="handbook", doc_name="hr.pdf")
+    llm = FakeLLM(ok(answer="20 days."))
+    r = asyncio.run(ChatService(FakeSearch([pro, hr]), llm).answer("leave?", ["handbook"]))
+    assert [c.doc_name for c in r.citations] == ["hr.pdf"]
+    assert "Pro plan" not in str(llm.calls[0])  # the other source never reached the model
+
+
+def test_nothing_in_selected_sources_is_not_found_without_llm():
+    llm = FakeLLM()
+    r = asyncio.run(ChatService(FakeSearch([PRO]), llm).answer("How much is Pro?", ["other"]))
+    assert not r.found and llm.calls == []

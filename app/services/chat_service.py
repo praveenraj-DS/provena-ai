@@ -37,7 +37,8 @@ _BUYING = re.compile(
 
 
 class VectorSearch(Protocol):
-    async def search(self, query: str, top_k: int = 5) -> list[RetrievedChunk]: ...
+    async def search(self, query: str, top_k: int = 5,
+                     source_ids: list[str] | None = None) -> list[RetrievedChunk]: ...
 
 
 class JsonLLM(Protocol):
@@ -104,9 +105,9 @@ class ChatService:
         self.max_attempts = 1 + s.max_retries
         self.business_name = s.business_name
 
-    async def answer(self, message: str) -> ChatResponse:
+    async def answer(self, message: str, source_ids: list[str] | None = None) -> ChatResponse:
         intent = detect_intent(message)
-        hits = await self.vectors.search(message, top_k=self.top_k)
+        hits = await self.vectors.search(message, top_k=self.top_k, source_ids=source_ids)
         relevant = [h for h in hits if h.score >= self.min_score]
         if not relevant:
             # Nothing related in the sources: no LLM call (CHAT-5).

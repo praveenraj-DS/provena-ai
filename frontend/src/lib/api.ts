@@ -129,11 +129,12 @@ export const api = {
   deleteSource: (id: string) =>
     request<void>(`/api/v1/sources/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-  chat: (message: string) =>
+  /** sourceIds: only search these sources; omit for all. */
+  chat: (message: string, sourceIds?: string[]) =>
     request<ChatResponse>('/api/v1/chat', {
       method: 'POST',
       admin: false,
-      body: JSON.stringify({ message }),
+      body: JSON.stringify(sourceIds ? { message, source_ids: sourceIds } : { message }),
     }),
 
   listLeads: (minScore = 0) => request<Lead[]>(`/api/v1/leads?min_score=${minScore}`),

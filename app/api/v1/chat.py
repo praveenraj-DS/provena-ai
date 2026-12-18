@@ -10,4 +10,4 @@ router = APIRouter(tags=["chat"])
 
 @router.post("/chat")
 async def chat(body: ChatRequest, service: Chat) -> ChatResponse:
-    return await service.answer(body.message)
+    return await service.answer(body.message, body.source_ids)

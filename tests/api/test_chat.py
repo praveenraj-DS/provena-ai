@@ -36,7 +36,7 @@ class Failing:
     def __init__(self, exc):
         self.exc = exc
 
-    async def search(self, query, top_k=5):
+    async def search(self, query, top_k=5, source_ids=None):
         raise self.exc
 
     async def complete_json(self, messages):
@@ -59,3 +59,15 @@ def test_invalid_model_output_is_502(client, use_service):
     use_service(ChatService(FakeSearch([PRO]), FakeLLM(*["bad"] * 4)))
     r = client.post(URL, json={"message": "hi"})
     assert r.status_code == 502 and r.json()["error"] == "llm_output_invalid"
+
+
+def test_chat_passes_selected_sources(client, use_service):
+    search = FakeSearch([PRO])
+    use_service(ChatService(search, FakeLLM(ok())))
+    r = client.post(URL, json={"message": "Price of Pro?", "source_ids": ["abc", "def"]})
+    assert r.status_code == 200 and search.source_ids == ["abc", "def"]
+
+
+def test_chat_rejects_empty_source_list(client, use_service):
+    use_service(ChatService(FakeSearch([PRO]), FakeLLM()))
+    assert client.post(URL, json={"message": "hi", "source_ids": []}).status_code == 422
