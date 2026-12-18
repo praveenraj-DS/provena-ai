@@ -40,24 +40,19 @@ _ABOUT = re.compile(
     r"help|what can i ask( you)?|how does this work|are you (a )?(bot|human|ai))$")
 
 
-def smalltalk_reply(message: str, business_name: str) -> str | None:
+def smalltalk_reply(message: str) -> str | None:
     """A friendly reply when the message is only small talk, else None."""
     text = re.sub(r"[^\w\s']", " ", message.lower())
     text = re.sub(r"\s+", " ", text).strip()
     if _GREETING.match(text):
-        return (f"Hi there! I'm the assistant for {business_name}.\n\n"
-                "Ask me anything about our products, services, pricing or policies, "
-                "and I'll answer from our own documents with sources you can check.")
+        return "Hi! How can I help you today?"
     if _THANKS.match(text):
-        return "You're welcome! Is there anything else you'd like to know?"
+        return "You're welcome! Anything else I can help with?"
     if _BYE.match(text):
-        return "Thanks for stopping by. Have a great day!"
+        return "Goodbye! Have a great day."
     if _ABOUT.match(text):
-        return (f"I'm the assistant for {business_name}. I can help with:\n\n"
-                "- **Products and services**: what we offer and how it works\n"
-                "- **Pricing and plans**: costs, options and what's included\n"
-                "- **Policies**: support, refunds and other details\n\n"
-                "Every answer comes from our own documents, with the source shown.")
+        return ("I'm an assistant that answers your questions from the documents added here. "
+                "Just ask, and I'll show the source for each answer.")
     return None
 
 
@@ -140,7 +135,7 @@ class ChatService:
         self.business_name = s.business_name
 
     async def answer(self, message: str, source_ids: list[str] | None = None) -> ChatResponse:
-        reply = smalltalk_reply(message, self.business_name)
+        reply = smalltalk_reply(message)
         if reply:
             return ChatResponse(answer=reply, found=False, intent="smalltalk")
         intent = detect_intent(message)
