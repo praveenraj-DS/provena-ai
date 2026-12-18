@@ -36,6 +36,11 @@ class Settings(BaseSettings):
 
     # Retrieval for chat
     retrieval_top_k: int = 5
+    # Also send the chunks around the best matches, so a question about a
+    # section sees the whole section and not just the chunk with its heading.
+    retrieval_expand_top: int = 2      # how many of the best matches to widen
+    retrieval_expand_before: int = 1   # chunks before each of them
+    retrieval_expand_after: int = 3    # chunks after each of them
     # Chunks scoring below this cosine similarity are treated as unrelated;
     # if none pass, the bot answers "not found" without calling the LLM.
     # Kept low on purpose: the model itself says found=false when the answer

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.errors import ValidationFailed
+from app.core.errors import RetrievalError, ValidationFailed
 from app.repositories.vector_store import _to_retrieved
 from app.schemas.chat import Citation, RetrievedChunk
 from app.schemas.sources import ChunkMetadata
@@ -24,8 +24,17 @@ PHONE = chunk(1, "Phone support on Pro, Mon-Fri.", page=2, line_start=1, line_en
 
 
 class FakeSearch:
-    def __init__(self, hits):
+    def __init__(self, hits, stored=(), fail_fetch=False):
         self.hits, self.queries = hits, []
+        # Every chunk in the "index", for fetch-by-id (neighbours).
+        self.stored = {c.id: c for c in [*hits, *stored]}
+        self.fail_fetch, self.fetched = fail_fetch, []
+
+    async def fetch(self, ids):
+        if self.fail_fetch:
+            raise RetrievalError("Pinecone request failed.")
+        self.fetched.append(list(ids))
+        return [self.stored[i] for i in ids if i in self.stored]
 
     async def search(self, query, top_k=5, source_ids=None):
         self.queries.append((query, top_k))
@@ -209,3 +218,58 @@ def test_greeting_with_a_real_question_still_searches(message):
     search = FakeSearch([PRO])
     r = asyncio.run(ChatService(search, FakeLLM(ok())).answer(message))
     assert r.intent != "smalltalk" and search.queries
+
+
+
+# ---------- Neighbouring chunks ----------
+
+def doc_chunk(n, text, score=0.0):
+    return RetrievedChunk(id=f"roadmap:{n}", score=score, text=text, metadata=ChunkMetadata(
+        source_type="pdf", doc_name="roadmap.pdf", page=9, line_start=n * 10 + 1,
+        line_end=n * 10 + 10))
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+ROADMAP = [doc_chunk(n, f"part {n}") for n in range(10)]
+
+
+def sources_sent(llm):
+    """The [S#] texts the model was given, in order."""
+    user = llm.calls[0][1]["content"]
+    return [block.split("\n", 1)[1] for block in user.split("\n\n") if block.startswith("[S")]
+
+
+def test_best_matches_are_widened_with_the_chunks_around_them():
+    heading = doc_chunk(4, "Week 14, 15, 16: System Design", score=0.27)
+    other = doc_chunk(8, "part 8", score=0.2)
+    search = FakeSearch([heading, other], stored=ROADMAP)
+    llm = FakeLLM(ok(sources=("S2",)))
+    run(ChatService(search, llm).answer("Explain week 16"))
+    # 1 before and 3 after each of the top 2 matches, in document order.
+    assert sources_sent(llm) == ["part 3", "Week 14, 15, 16: System Design",
+                                 "part 5", "part 6", "part 7", "part 8", "part 9"]
+
+
+def test_neighbours_stop_at_the_ends_of_the_document():
+    first = doc_chunk(0, "part 0", score=0.5)
+    search = FakeSearch([first], stored=ROADMAP[:2])
+    llm = FakeLLM(ok())
+    run(ChatService(search, llm).answer("Intro?"))
+    assert search.fetched == [["roadmap:1", "roadmap:2", "roadmap:3"]]
+    assert sources_sent(llm) == ["part 0", "part 1"]
+
+
+def test_failed_neighbour_fetch_still_answers_from_the_matches():
+    llm = FakeLLM(ok())
+    res = run(ChatService(FakeSearch([doc_chunk(4, "heading", 0.3)], fail_fetch=True), llm)
+              .answer("Explain week 16"))
+    assert res.found and sources_sent(llm) == ["heading"]
+
+
+def test_citations_can_point_at_a_neighbour():
+    search = FakeSearch([doc_chunk(4, "heading", 0.3)], stored=ROADMAP)
+    res = run(ChatService(search, FakeLLM(ok(sources=("S3",)))).answer("Explain week 16"))
+    assert res.citations[0].snippet == "part 5"

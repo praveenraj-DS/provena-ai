@@ -57,6 +57,7 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 | `ADMIN_API_KEY` | (required) | Console sign-in and admin API key |
 | `BUSINESS_NAME` | our company | Name the assistant speaks for |
 | `RETRIEVAL_MIN_SCORE` | 0.15 | Passages below this match score are ignored |
+| `RETRIEVAL_EXPAND_TOP` / `_BEFORE` / `_AFTER` | 2 / 1 / 3 | For the best matches, also send the model the chunks just before and after them, so a question about a section sees the whole section |
 | `CORS_ORIGINS` | `[]` | Websites allowed to use the widget, e.g. `["https://www.example.com"]` |
 | `RATE_LIMIT_PER_MINUTE` | 20 | Chat + lead requests per visitor IP per minute (the owner's console is exempt) |
 | `ADMIN_FAILS_PER_MINUTE` | 10 | Wrong admin keys per IP before a one-minute lockout |

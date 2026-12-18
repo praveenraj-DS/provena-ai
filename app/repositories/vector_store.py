@@ -7,6 +7,7 @@ text in the "text" field and Pinecone embeds it.
 
 import asyncio
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 from pinecone.exceptions import PineconeException
@@ -78,6 +79,23 @@ class VectorStore:
 
         res = await self._run(work)
         return [_to_retrieved(hit) for hit in res.result.hits]
+
+    async def fetch(self, ids: list[str]) -> list[RetrievedChunk]:
+        """Chunks by id, in the order asked; ids that don't exist are skipped."""
+        if not ids:
+            return []
+
+        def work():
+            return self._index_factory().fetch(ids=list(ids), namespace=NAMESPACE)
+
+        res = await self._run(work)
+        found = []
+        for chunk_id in ids:
+            vec = res.vectors.get(chunk_id)
+            if vec is not None:
+                hit = SimpleNamespace(id=chunk_id, score=0.0, fields=vec.metadata or {})
+                found.append(_to_retrieved(hit))
+        return found
 
     async def delete_source(self, source_id: str) -> int:
         """Delete every chunk of a source (ids start with '<source_id>:')."""

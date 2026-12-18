@@ -1,6 +1,6 @@
 """Cited chat: retrieve -> prompt -> validate -> cite.
 
-The model only ever sees numbered sources (S1..S5) and answers with their
+The model only ever sees numbered sources (S1, S2, ...) and answers with their
 ids. This service maps the ids back to the retrieved chunks, so every
 citation is a chunk that was really retrieved (CHAT-3), with the exact text
 attached for click-to-verify.
@@ -15,7 +15,7 @@ from typing import Protocol
 from pydantic import ValidationError
 
 from app.core.config import get_settings
-from app.core.errors import ValidationFailed
+from app.core.errors import ProvenaError, ValidationFailed
 from app.schemas.chat import ChatResponse, Citation, Intent, LLMAnswer, RetrievedChunk
 
 log = logging.getLogger(__name__)
@@ -68,6 +68,14 @@ _BUYING = re.compile(
 class VectorSearch(Protocol):
     async def search(self, query: str, top_k: int = 5,
                      source_ids: list[str] | None = None) -> list[RetrievedChunk]: ...
+
+    async def fetch(self, ids: list[str]) -> list[RetrievedChunk]: ...
+
+
+def _position(chunk_id: str) -> tuple[str, int] | None:
+    """'<source_id>:<n>' -> (source_id, n); None for any other id."""
+    prefix, _, n = chunk_id.rpartition(":")
+    return (prefix, int(n)) if prefix and n.isdigit() else None
 
 
 class JsonLLM(Protocol):
@@ -130,6 +138,9 @@ class ChatService:
         self.llm = llm
         s = get_settings()
         self.top_k = s.retrieval_top_k
+        self.expand_top = s.retrieval_expand_top
+        self.expand_before = s.retrieval_expand_before
+        self.expand_after = s.retrieval_expand_after
         self.min_score = s.retrieval_min_score
         self.max_attempts = 1 + s.max_retries
         self.business_name = s.business_name
@@ -149,6 +160,7 @@ class ChatService:
                      intent, top, source_ids is not None)
             return ChatResponse(answer=NOT_FOUND_ANSWER, found=False, intent=intent)
 
+        relevant = await self._with_neighbours(relevant)
         messages = build_messages(message, relevant, self.business_name)
         for attempt in range(1, self.max_attempts + 1):
             raw = await self.llm.complete_json(messages)
@@ -167,3 +179,42 @@ class ChatService:
                      len(relevant), top, attempt)
             return response
         raise ValidationFailed(attempts=self.max_attempts)
+
+    async def _with_neighbours(self, hits: list[RetrievedChunk]) -> list[RetrievedChunk]:
+        """Widen the best matches with the chunks around them, in document order.
+
+        A heading like "Week 14, 15, 16: System Design" matches a question, but
+        the content under it sits in the next chunks. Best effort: if fetching
+        fails, the matches alone are used.
+        """
+        windows: dict[str, list[str]] = {}
+        for hit in hits[:self.expand_top]:
+            pos = _position(hit.id)
+            if pos is None:
+                continue
+            source, n = pos
+            first = max(0, n - self.expand_before)
+            windows[hit.id] = [f"{source}:{i}" for i in range(first, n + self.expand_after + 1)]
+
+        have = {h.id: h for h in hits}
+        missing = list(dict.fromkeys(
+            i for ids in windows.values() for i in ids if i not in have))
+        if missing:
+            try:
+                have.update({c.id: c for c in await self.vectors.fetch(missing)})
+            except ProvenaError:
+                log.warning("could not fetch neighbouring chunks; using matches only")
+
+        out: list[RetrievedChunk] = []
+        seen: set[str] = set()
+        for hit in hits:
+            for chunk_id in windows.get(hit.id, [hit.id]):
+                c = have.get(chunk_id)
+                # Neighbours must come from the same document as their match,
+                # so a source the visitor did not select can never slip in.
+                if c is None or c.metadata.source_id != hit.metadata.source_id:
+                    continue
+                if chunk_id not in seen:
+                    seen.add(chunk_id)
+                    out.append(have[chunk_id])
+        return out
