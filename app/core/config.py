@@ -37,7 +37,10 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 5
     # Chunks scoring below this cosine similarity are treated as unrelated;
     # if none pass, the bot answers "not found" without calling the LLM.
-    retrieval_min_score: float = 0.25
+    # Kept low on purpose: the model itself says found=false when the answer
+    # is not in the sources. (Measured on a resume: real questions 0.21+,
+    # off-topic 0.07-0.17.) Override with RETRIEVAL_MIN_SCORE in .env.
+    retrieval_min_score: float = 0.15
 
     # Database (MongoDB)
     mongo_uri: str
