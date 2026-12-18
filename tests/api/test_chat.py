@@ -45,19 +45,19 @@ class Failing:
 
 def test_llm_failure_is_503(client, use_service):
     use_service(ChatService(FakeSearch([PRO]), Failing(LLMError(provider="groq"))))
-    r = client.post(URL, json={"message": "hi"})
+    r = client.post(URL, json={"message": "What does Pro include?"})
     assert r.status_code == 503 and r.json()["error"] == "llm_unavailable"
 
 
 def test_retrieval_failure_is_503(client, use_service):
     use_service(ChatService(Failing(RetrievalError()), FakeLLM()))
-    r = client.post(URL, json={"message": "hi"})
+    r = client.post(URL, json={"message": "What does Pro include?"})
     assert r.status_code == 503 and r.json()["error"] == "retrieval_failed"
 
 
 def test_invalid_model_output_is_502(client, use_service):
     use_service(ChatService(FakeSearch([PRO]), FakeLLM(*["bad"] * 4)))
-    r = client.post(URL, json={"message": "hi"})
+    r = client.post(URL, json={"message": "What does Pro include?"})
     assert r.status_code == 502 and r.json()["error"] == "llm_output_invalid"
 
 

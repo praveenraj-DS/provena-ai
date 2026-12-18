@@ -4,7 +4,8 @@ from pydantic import BaseModel, Field, computed_field, model_validator
 
 from app.schemas.sources import ChunkMetadata
 
-Intent = Literal["question", "buying"]
+# smalltalk: greetings, thanks, "what can you do" - answered without sources.
+Intent = Literal["question", "buying", "smalltalk"]
 
 
 class Citation(BaseModel):

@@ -46,7 +46,14 @@ header span { font-size: 12px; opacity: .75; }
 .msg.user { align-self: flex-end; }
 .msg.user p { background: var(--pv-accent); color: #fff; border-bottom-right-radius: 4px; }
 .msg.bot p { background: #fff; border: 1px solid var(--pv-border); border-bottom-left-radius: 4px; }
-.msg.bot.muted p { color: #525252; }
+.msg.bot.muted p, .msg.bot.muted li { color: #525252; }
+.answer { padding: 9px 12px; background: #fff; border: 1px solid var(--pv-border); border-radius: 14px; border-bottom-left-radius: 4px; }
+.answer p { padding: 0; border: 0; border-radius: 0; background: none; }
+.answer p + p, .answer p + ul, .answer p + ol, .answer ul + p, .answer ol + p { margin-top: 8px; }
+.answer ul, .answer ol { margin: 6px 0 0; padding-left: 18px; }
+.answer li { margin: 3px 0; padding-left: 2px; }
+.answer li::marker { color: #a3a3a3; }
+.answer strong { font-weight: 600; }
 .msg.error p { background: #fef2f2; color: #b91c1c; }
 
 .typing { display: flex; gap: 4px; padding: 12px; background: #fff; border: 1px solid var(--pv-border); border-radius: 14px; width: fit-content; }

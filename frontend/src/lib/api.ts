@@ -29,7 +29,7 @@ export interface ChatResponse {
   answer: string
   citations: Citation[]
   found: boolean
-  intent: 'question' | 'buying'
+  intent: 'question' | 'buying' | 'smalltalk'
 }
 
 export interface Lead {

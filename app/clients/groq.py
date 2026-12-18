@@ -40,7 +40,7 @@ class GroqLLM:
                 response_format={"type": "json_object"},
                 reasoning_effort="low",     # gpt-oss: short thinking, faster answers
                 include_reasoning=False,
-                max_completion_tokens=800,
+                max_completion_tokens=1200,  # room for bulleted answers
             )
         except groq.APIError as exc:
             # Never pass the provider's message on: it can echo request data.

@@ -1,6 +1,7 @@
 import { Bot, ChevronDown, FileText, Globe, Loader2, MessageCircle, RotateCcw, SendHorizontal, ShoppingCart, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
+import { Answer } from '@/components/Answer'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -286,18 +287,19 @@ function MessageView({ message: m }: { message: Message }) {
     return <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{m.text}</p>
   }
   const { reply } = m
+  const smalltalk = reply.intent === 'smalltalk'
   return (
     <div className="max-w-[92%] space-y-2">
-      <p
+      <div
         className={cn(
-          'rounded-2xl rounded-bl-sm border px-3.5 py-2 text-sm whitespace-pre-wrap',
-          reply.found ? 'bg-white' : 'bg-neutral-50 text-muted-foreground',
+          'rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-sm',
+          reply.found || smalltalk ? 'bg-white' : 'bg-neutral-50 text-muted-foreground',
         )}
       >
-        {reply.answer}
-      </p>
+        <Answer text={reply.answer} />
+      </div>
       {reply.citations.length > 0 && <Citations citations={reply.citations} />}
-      {(reply.intent === 'buying' || !reply.found) && (
+      {!smalltalk && (reply.intent === 'buying' || !reply.found) && (
         <p className="flex items-center gap-1.5 text-xs text-amber-700">
           <ShoppingCart className="size-3.5" />
           {reply.intent === 'buying' ? 'Buying intent detected.' : 'Not in the selected sources.'} Visitors see

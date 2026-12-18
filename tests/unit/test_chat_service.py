@@ -187,3 +187,25 @@ def test_nothing_in_selected_sources_is_not_found_without_llm():
     llm = FakeLLM()
     r = asyncio.run(ChatService(FakeSearch([PRO]), llm).answer("How much is Pro?", ["other"]))
     assert not r.found and llm.calls == []
+
+
+# ---------- small talk ----------
+
+
+@pytest.mark.parametrize("message", ["Hello", "hi!", "Hey there", "Good morning",
+                                     "Thanks!", "thank you so much", "bye", "What can you do?",
+                                     "who are you"])
+def test_smalltalk_answers_without_search_or_llm(message):
+    search, llm = FakeSearch([PRO]), FakeLLM()
+    r = asyncio.run(ChatService(search, llm).answer(message))
+    assert r.intent == "smalltalk" and not r.found and r.citations == []
+    assert r.answer != NOT_FOUND_ANSWER
+    assert search.queries == [] and llm.calls == []
+
+
+@pytest.mark.parametrize("message", ["Hi, how much is Pro?", "hello what plans do you have",
+                                     "Thanks, and do you offer refunds?"])
+def test_greeting_with_a_real_question_still_searches(message):
+    search = FakeSearch([PRO])
+    r = asyncio.run(ChatService(search, FakeLLM(ok())).answer(message))
+    assert r.intent != "smalltalk" and search.queries

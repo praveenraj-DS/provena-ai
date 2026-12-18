@@ -27,6 +27,40 @@ NOT_FOUND_ANSWER = (
     "Please leave your contact details and our team will get back to you."
 )
 
+# Small talk: the whole message is a greeting, thanks, goodbye or a question
+# about the assistant itself. Answered with a fixed friendly reply: no search,
+# no LLM call, and no "couldn't find that" / lead form for a simple "Hello".
+_GREETING = re.compile(
+    r"^(hi+|hello+|hey+|hiya|yo|namaste|greetings|good (morning|afternoon|evening|day))"
+    r"( there| team| all| everyone)?$")
+_THANKS = re.compile(r"^(thanks?( you)?( so much| a lot| very much)?|thank u|thx|ty|cheers|great|ok(ay)?( thanks?)?|cool|nice|perfect|got it)$")
+_BYE = re.compile(r"^(bye+|goodbye|see you|see ya|good night|take care)$")
+_ABOUT = re.compile(
+    r"^(who are you|what are you|what can you do|what do you do|how can you help( me)?|"
+    r"help|what can i ask( you)?|how does this work|are you (a )?(bot|human|ai))$")
+
+
+def smalltalk_reply(message: str, business_name: str) -> str | None:
+    """A friendly reply when the message is only small talk, else None."""
+    text = re.sub(r"[^\w\s']", " ", message.lower())
+    text = re.sub(r"\s+", " ", text).strip()
+    if _GREETING.match(text):
+        return (f"Hi there! I'm the assistant for {business_name}.\n\n"
+                "Ask me anything about our products, services, pricing or policies, "
+                "and I'll answer from our own documents with sources you can check.")
+    if _THANKS.match(text):
+        return "You're welcome! Is there anything else you'd like to know?"
+    if _BYE.match(text):
+        return "Thanks for stopping by. Have a great day!"
+    if _ABOUT.match(text):
+        return (f"I'm the assistant for {business_name}. I can help with:\n\n"
+                "- **Products and services**: what we offer and how it works\n"
+                "- **Pricing and plans**: costs, options and what's included\n"
+                "- **Policies**: support, refunds and other details\n\n"
+                "Every answer comes from our own documents, with the source shown.")
+    return None
+
+
 # Buying intent (CHAT-7): the UI offers the lead form when this matches.
 _BUYING = re.compile(
     r"\b(price|prices|pricing|cost|costs|quote|demo|trial|buy|purchase|order|"
@@ -106,6 +140,9 @@ class ChatService:
         self.business_name = s.business_name
 
     async def answer(self, message: str, source_ids: list[str] | None = None) -> ChatResponse:
+        reply = smalltalk_reply(message, self.business_name)
+        if reply:
+            return ChatResponse(answer=reply, found=False, intent="smalltalk")
         intent = detect_intent(message)
         hits = await self.vectors.search(message, top_k=self.top_k, source_ids=source_ids)
         relevant = [h for h in hits if h.score >= self.min_score]

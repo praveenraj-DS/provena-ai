@@ -23,7 +23,7 @@ interface ChatReply {
   answer: string
   citations: Citation[]
   found: boolean
-  intent: 'question' | 'buying'
+  intent: 'question' | 'buying' | 'smalltalk'
 }
 
 const script = document.currentScript as HTMLScriptElement | null
@@ -61,6 +61,51 @@ function svg(path: string): SVGSVGElement {
 const ICON_CHAT = '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'
 const ICON_CLOSE = '<path d="M18 6 6 18M6 6l12 12"/>'
 const ICON_SEND = '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>'
+
+// ---------- answer formatting ----------
+
+/** **bold** spans as <strong>, everything else as plain text nodes. */
+function inline(text: string): Node[] {
+  return text.split(/(\*\*[^*]+\*\*)/g).filter(Boolean).map((part) =>
+    /^\*\*[^*]+\*\*$/.test(part) ? h('strong', {}, part.slice(2, -2)) : document.createTextNode(part),
+  )
+}
+
+/**
+ * The answer's small Markdown subset: paragraphs, "- " / "1. " lists, bold.
+ * Built from text nodes only, so nothing in an answer can become markup.
+ */
+function formatAnswer(md: string): HTMLElement {
+  const box = h('div', { class: 'answer' })
+  let list: HTMLElement | null = null
+  let para: string[] = []
+  const flushPara = () => {
+    if (para.length) box.append(h('p', {}, ...inline(para.join(' '))))
+    para = []
+  }
+  for (const raw of md.split(/\r?\n/)) {
+    const line = raw.trim()
+    const bullet = /^[-*•]\s+(.*)$/.exec(line)
+    const numbered = /^\d+[.)]\s+(.*)$/.exec(line)
+    if (bullet || numbered) {
+      flushPara()
+      const tag = bullet ? 'ul' : 'ol'
+      if (!list || list.tagName.toLowerCase() !== tag) {
+        list = h(tag)
+        box.append(list)
+      }
+      list.append(h('li', {}, ...inline((bullet ?? numbered)![1])))
+    } else if (!line) {
+      flushPara()
+      list = null
+    } else {
+      list = null
+      para.push(line.replace(/^#+\s*/, ''))
+    }
+  }
+  flushPara()
+  return box
+}
 
 // ---------- API ----------
 
@@ -241,7 +286,9 @@ function mount() {
     try {
       const reply = await post<ChatReply>('/api/v1/chat', { message: question })
       typing.remove()
-      const el = bubble('bot', reply.answer)
+      const el = h('div', { class: 'msg bot' }, formatAnswer(reply.answer))
+      log.append(el)
+      if (reply.intent === 'smalltalk') return
       if (!reply.found) el.classList.add('muted')
       if (reply.citations.length) el.append(citations(reply.citations))
       if (reply.intent === 'buying') showLeadForm('Want a quote or a call back? Leave your details.')
