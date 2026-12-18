@@ -5,7 +5,6 @@ SourceType = Literal["pdf", "docx", "web", "csv"]
 
 
 class ChunkMetadata(BaseModel):
-    tenant_id: str
     source_type: SourceType
     doc_name: str
     page: int | None = Field(default=None, ge=1)

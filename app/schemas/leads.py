@@ -3,7 +3,6 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class Lead(BaseModel):
-    tenant_id: str
     name: str = Field(min_length=1)
     email: EmailStr
     phone: str | None = None

@@ -1,5 +1,5 @@
 # provena-ai
-Multi-tenant AI sales agent: answers from your website, docs & CSVs with click-to-verify citations, queries product catalogs, and turns visitors into scored leads. FastAPI · LangGraph · Pinecone · Langfuse
+AI sales agent for one business: answers from your website, docs & CSVs with click-to-verify citations, and turns visitors into scored leads. FastAPI · Groq · Pinecone · MongoDB
 
 
 ## Setup
@@ -13,8 +13,31 @@ conda activate provena
 pip install -r requirements.txt
 
 # 3. Configure: copy the example env file, then fill in your keys
+#    (set ADMIN_API_KEY to a long random value)
 copy .env.example .env
 
-# 4. Run the API
+# 4. Start MongoDB locally (default: mongodb://localhost:27017)
+
+# 5. Create the Pinecone index once
+python -m scripts.init_pinecone
+
+# 6. Run the API
 uvicorn app.main:app --reload
+
+# 7. Run the tests (no network needed)
+pytest
 ```
+
+Admin routes need the header `X-Admin-Key: <ADMIN_API_KEY>`. `GET /health` shows whether MongoDB is reachable.
+
+## Layout
+
+| Folder | Job |
+| --- | --- |
+| `app/api` | HTTP routes only (`/health`, `/api/v1/...`) |
+| `app/services` | Business rules |
+| `app/repositories` | Reads and writes MongoDB and Pinecone |
+| `app/clients` | Connections to MongoDB, Pinecone, Groq |
+| `app/core` | Config, errors, admin-key security, logging |
+| `app/schemas` | Pydantic models |
+| `ui/` | Agent Console (`index.html`) |

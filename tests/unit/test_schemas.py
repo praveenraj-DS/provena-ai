@@ -9,7 +9,7 @@ from app.schemas.sources import Chunk, ChunkMetadata
 # ---------- Lead ----------
 
 def make_lead(**overrides):
-    data = {"tenant_id": "t1", "name": "Asha", "email": "asha@example.com"}
+    data = {"name": "Asha", "email": "asha@example.com"}
     data.update(overrides)
     return Lead(**data)
 
@@ -92,7 +92,7 @@ def test_label_name_only():
 @pytest.mark.parametrize("message", ["", "x" * 2001])
 def test_chat_request_message_length(message):
     with pytest.raises(ValidationError):
-        ChatRequest(tenant_id="t1", message=message)
+        ChatRequest(message=message)
 
 
 # ---------- ChatAnswer.must_cite ----------
@@ -115,7 +115,7 @@ def test_not_found_answer_needs_no_citation():
 # ---------- ChunkMetadata.check_lines ----------
 
 def make_meta(**overrides):
-    data = {"tenant_id": "t1", "source_type": "pdf", "doc_name": "Policy.pdf"}
+    data = {"source_type": "pdf", "doc_name": "Policy.pdf"}
     data.update(overrides)
     return ChunkMetadata(**data)
 

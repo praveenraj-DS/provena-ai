@@ -87,9 +87,17 @@ class ValidationFailed(ProvenaError):
     default_message = "The model returned an invalid response after retries."
 
 
-class TenantNotFound(ProvenaError):
-    """Unknown tenant or invalid API key."""
+class Unauthorized(ProvenaError):
+    """Admin route called without the admin key, or with a wrong one."""
 
     status_code = 401  # Unauthorized
-    code = "tenant_not_found"
-    default_message = "Unknown tenant or invalid API key."
+    code = "unauthorized"
+    default_message = "Missing or invalid admin key."
+
+
+class DependencyUnavailable(ProvenaError):
+    """A service the app needs at startup (MongoDB, Pinecone) is not reachable."""
+
+    status_code = 503  # Service Unavailable: the client can retry
+    code = "dependency_unavailable"
+    default_message = "A required service is not reachable. Please retry."

@@ -1,8 +1,64 @@
-from fastapi import FastAPI
-from app.config import get_settings
+import logging
+from contextlib import asynccontextmanager
 
-app = FastAPI(title="Provena AI")
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pymongo.errors import PyMongoError
 
-@app.get("/health")
-def health():
-    return {"status": "ok", "app": get_settings().app_name}
+from app.api.v1 import health
+from app.api.v1.router import api_router
+from app.clients import mongo
+from app.core.config import get_settings
+from app.core.errors import ProvenaError
+from app.core.logging import log_requests, setup_logging
+
+log = logging.getLogger("provena")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    mongo.connect(settings)
+    try:
+        await mongo.ensure_indexes()
+    except PyMongoError as exc:
+        # Start anyway: /health reports mongo "down" and DB routes return 503.
+        log.warning("MongoDB not reachable at startup: %s", exc.__class__.__name__)
+    yield
+    await mongo.close()
+
+
+async def handle_provena_error(request: Request, exc: ProvenaError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content=exc.to_dict())
+
+
+async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    # Log the real error; never send internals to the client.
+    log.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=500, content=ProvenaError().to_dict())
+
+
+def create_app() -> FastAPI:
+    setup_logging()
+    settings = get_settings()
+
+    app = FastAPI(title=settings.app_name, lifespan=lifespan)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Content-Type", "X-Admin-Key"],
+    )
+    app.middleware("http")(log_requests)
+
+    app.add_exception_handler(ProvenaError, handle_provena_error)
+    app.add_exception_handler(Exception, handle_unexpected_error)
+
+    app.include_router(health.public_router)
+    app.include_router(api_router)
+    return app
+
+
+app = create_app()
