@@ -133,3 +133,14 @@ def test_notice_when_pdf_has_very_little_text():
 def test_no_notice_for_normal_documents():
     assert notice_for([Line("word " * 100, 1, page=1)], "pdf") is None
     assert notice_for([Line("a: 1", 2, row_id=1)], "csv") is None
+
+
+def test_prepared_image_is_pure_black_and_white():
+    img = Image.new("RGB", (1200, 400), (200, 200, 200))
+    img.paste((60, 60, 60), (100, 100, 600, 200))  # grey "ink" block
+    colours = {c for _, c in ocr.prepare(img).getcolors()}
+    assert colours == {0, 255}
+
+
+def test_upscaling_uses_whole_number_factors():
+    assert ocr.prepare(Image.new("RGB", (900, 260), "white")).size == (1800, 520)

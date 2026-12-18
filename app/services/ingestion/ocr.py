@@ -7,6 +7,7 @@ installs it. Without it, `available()` is False and callers skip OCR.
 
 import io
 import logging
+import math
 import shutil
 from functools import lru_cache
 
@@ -44,8 +45,27 @@ def open_image(data: bytes) -> Image.Image:
     return img
 
 
+def _otsu_threshold(gray: Image.Image) -> int:
+    """The grey level that best splits the image into ink and background."""
+    hist = gray.histogram()
+    total = sum(hist)
+    weighted_total = sum(i * n for i, n in enumerate(hist))
+    best_t, best_var, below, weighted_below = 127, -1.0, 0, 0
+    for t, n in enumerate(hist):
+        below += n
+        weighted_below += t * n
+        above = total - below
+        if below == 0 or above == 0:
+            continue
+        diff = weighted_below / below - (weighted_total - weighted_below) / above
+        var = below * above * diff * diff
+        if var > best_var:
+            best_t, best_var = t, var
+    return best_t
+
+
 def prepare(img: Image.Image) -> Image.Image:
-    """Greyscale, dark-on-light, and a size Tesseract reads well."""
+    """Dark text on white, pure black-and-white, at a size Tesseract reads well."""
     img = ImageOps.exif_transpose(img)
     if img.mode in ("RGBA", "LA", "P"):
         # Transparent areas become white instead of black.
@@ -65,13 +85,17 @@ def prepare(img: Image.Image) -> Image.Image:
     if longest > MAX_SIDE:
         scale = MAX_SIDE / longest
     elif longest < MIN_SIDE:
-        scale = min(3.0, MIN_SIDE / longest)
+        # Whole-number factors only: odd ones leave jagged edges after thresholding.
+        scale = float(min(3, math.ceil(MIN_SIDE / longest)))
     else:
         scale = 1.0
     if scale != 1.0:
         gray = gray.resize((max(1, int(w * scale)), max(1, int(h * scale))),
                            Image.Resampling.LANCZOS)
-    return gray
+    # Pure black and white: on designed images (tickets, posters) this stops
+    # anti-aliased digits being misread, e.g. "2:30" as "2:50".
+    threshold = _otsu_threshold(gray)
+    return gray.point(lambda p: 255 if p > threshold else 0)
 
 
 def read_text(img: Image.Image) -> str:
