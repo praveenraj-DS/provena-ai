@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     temperature: float = 0.2
     pinecone_api_key: SecretStr
     mongo_uri: str
-    requests_timeout: int = 30
+    request_timeout: float = 30.0
     max_retries: int = 3
 
 @lru_cache

@@ -32,6 +32,17 @@ def test_lead_phone_rejects_non_digits(bad):
         make_lead(phone=bad)
 
 
+@pytest.mark.parametrize("bad", ["1", "+123456", "1234567890123456", "+1234567890123456"])
+def test_lead_phone_rejects_bad_length(bad):
+    with pytest.raises(ValidationError):
+        make_lead(phone=bad)
+
+
+@pytest.mark.parametrize("ok", ["1234567", "+1234567", "123456789012345", "+123456789012345"])
+def test_lead_phone_accepts_length_bounds(ok):
+    assert make_lead(phone=ok).phone == ok
+
+
 def test_lead_rejects_invalid_email():
     with pytest.raises(ValidationError):
         make_lead(email="not-an-email")

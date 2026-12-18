@@ -18,6 +18,8 @@ class Lead(BaseModel):
             return None
         cleaned = v.replace(" ", "").replace("-", "")
         digits = cleaned[1:] if cleaned.startswith("+") else cleaned
-        if not digits.isdigit():
-            raise ValueError("phone must contain only digits, with an optional leading +")
+        if not digits.isdigit() or not 7 <= len(digits) <= 15:
+            raise ValueError(
+                "phone must be 7-15 digits, with an optional leading +"
+            )
         return cleaned

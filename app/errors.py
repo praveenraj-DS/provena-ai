@@ -1,11 +1,8 @@
-"""Custom exceptions for Provena AI. Each maps to an HTTP status in the API layer.
+"""Custom exceptions for Provena AI.
 
-One base exception lets the API catch every Provena error in one place, and the
-specific subclasses map to different HTTP codes: LLMError to 503, TenantNotFound
-to 401, ValidationFailed to 502.
-
-Each class carries its own `status_code` and machine-readable `code`, so the API
-layer needs only one handler:
+All errors share one base class (ProvenaError), so the API can catch every
+Provena error in one place. Each error knows its own HTTP status code, so one
+handler in the API is enough:
 
     @app.exception_handler(ProvenaError)
     async def handle_provena_error(request, exc: ProvenaError):
@@ -18,30 +15,50 @@ from typing import Any
 class ProvenaError(Exception):
     """Base class for all Provena errors. Catch this to handle any of them."""
 
-    status_code: int = 500
-    code: str = "internal_error"
-    default_message: str = "An internal error occurred."
+    # Every error has these three values. Subclasses change them.
+    status_code: int = 500                 # HTTP status sent to the client
+    code: str = "internal_error"           # short fixed name the frontend can check
+    default_message: str = "An internal error occurred."  # used when no message is given
 
     def __init__(self, message: str | None = None, **details: Any) -> None:
+        # Use the message passed in, or fall back to the default.
         self.message = message or self.default_message
+
+        # **details collects any extra keyword arguments as a dictionary.
+        # Example: raise LLMError(provider="groq", attempt=3)
+        #   -> self.details == {"provider": "groq", "attempt": 3}
+        # This lets us attach useful context without making a new class for it.
+        # Warning: details is sent to the client, so never put secrets in it.
         self.details = details
+
+        # Pass the message to Python's Exception, so str(error) shows it.
         super().__init__(self.message)
 
     def to_dict(self) -> dict[str, Any]:
-        """JSON-safe body for API error responses."""
+        """Turn the error into the JSON body the API sends back.
+
+        Example result:
+            {"error": "llm_unavailable",
+             "message": "The language model is temporarily unavailable. Please retry.",
+             "details": {"provider": "groq", "attempt": 3}}
+
+        "details" is only included when some were given.
+        """
         body: dict[str, Any] = {"error": self.code, "message": self.message}
         if self.details:
             body["details"] = self.details
         return body
 
     def __repr__(self) -> str:
+        # What you see when debugging, e.g. in the console or logs.
+        # Python's default would hide the details, so we show them here.
         return f"{type(self).__name__}(message={self.message!r}, details={self.details!r})"
 
 
 class LLMError(ProvenaError):
     """LLM provider call failed (timeout, rate limit, 5xx)."""
 
-    status_code = 503
+    status_code = 503  # Service Unavailable: the client can retry
     code = "llm_unavailable"
     default_message = "The language model is temporarily unavailable. Please retry."
 
@@ -49,7 +66,7 @@ class LLMError(ProvenaError):
 class RetrievalError(ProvenaError):
     """Vector search or reranking failed."""
 
-    status_code = 503
+    status_code = 503  # Service Unavailable: the client can retry
     code = "retrieval_failed"
     default_message = "Could not retrieve relevant documents. Please retry."
 
@@ -57,7 +74,7 @@ class RetrievalError(ProvenaError):
 class IngestionError(ProvenaError):
     """A document, website or CSV could not be processed."""
 
-    status_code = 422
+    status_code = 422  # Unprocessable Content: the input itself is the problem
     code = "ingestion_failed"
     default_message = "The source could not be processed."
 
@@ -65,7 +82,7 @@ class IngestionError(ProvenaError):
 class ValidationFailed(ProvenaError):
     """LLM output still failed schema validation after retries."""
 
-    status_code = 502
+    status_code = 502  # Bad Gateway: the model gave a bad answer
     code = "llm_output_invalid"
     default_message = "The model returned an invalid response after retries."
 
@@ -73,6 +90,6 @@ class ValidationFailed(ProvenaError):
 class TenantNotFound(ProvenaError):
     """Unknown tenant or invalid API key."""
 
-    status_code = 401
+    status_code = 401  # Unauthorized
     code = "tenant_not_found"
     default_message = "Unknown tenant or invalid API key."
