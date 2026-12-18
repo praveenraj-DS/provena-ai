@@ -6,7 +6,7 @@ AI sales agent for one business: answers from your website, docs & CSVs with cli
 
 ```bash
 # 1. Create and activate an environment
-conda create -n provena python=3.12
+conda create -n provena python=3.15
 conda activate provena
 
 # 2. Install dependencies
