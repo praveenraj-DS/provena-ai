@@ -1,0 +1,40 @@
+# Render Blueprint: Dashboard -> New -> Blueprint -> pick this repo.
+# Render asks for every "sync: false" value when you create it.
+services:
+  - type: web
+    name: provena-ai
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    # free sleeps after ~15 min idle; switch to starter to keep it always on
+    plan: free
+    # Close to Pinecone (aws us-east-1) and Groq
+    region: virginia
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      # Secrets: you paste these in Render, they are never in the repo
+      - key: ADMIN_API_KEY
+        generateValue: true
+      - key: GROQ_API_KEY
+        sync: false
+      - key: PINECONE_API_KEY
+        sync: false
+      - key: MONGO_URI
+        sync: false
+
+      # Your settings
+      - key: BUSINESS_NAME
+        sync: false
+      - key: CORS_ORIGINS
+        value: "[]"
+
+      # Fixed settings
+      - key: APP_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      - key: MONGO_DB
+        value: provena
+      - key: PINECONE_INDEX
+        value: provena-chunks

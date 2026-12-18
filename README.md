@@ -85,6 +85,31 @@ For PDF or Word links, download the file and upload it instead.
 Run the API on port 8000, then `cd frontend && npm run dev` and open http://localhost:5173. Vite
 forwards `/api` and `/health` to the API, so changes show instantly.
 
+## Deploy (Render)
+
+The `Dockerfile` builds the console and widget, then runs the API on Python 3.14 as a non-root
+user. `render.yaml` describes the Render service. Your `.env` is never copied into the image.
+
+1. **MongoDB Atlas:** Network Access → add `0.0.0.0/0` (Render's free plan has no fixed IP;
+   paid plans list outbound IPs per region if you'd rather allow only those). Use a database user
+   with `readWrite` on `provena` only and a strong password.
+2. **Render:** Dashboard → **New → Blueprint** → connect this GitHub repo. Render reads
+   `render.yaml` and asks for `GROQ_API_KEY`, `PINECONE_API_KEY`, `MONGO_URI` and `BUSINESS_NAME`.
+   `ADMIN_API_KEY` is generated for you: copy it from the service's **Environment** tab to sign in.
+3. Wait for the first deploy (~5 min), then open `https://<service>.onrender.com`. `/health`
+   should show `"mongo": "up"`.
+4. **Widget:** add your website to `CORS_ORIGINS` in the Environment tab, e.g.
+   `["https://www.example.com"]`, and embed
+   `<script src="https://<service>.onrender.com/widget.js" defer></script>`.
+
+Every push to `main` redeploys. The Pinecone index is shared with local runs, so sources added
+locally show up in production too (and the reverse); use a different `PINECONE_INDEX` and
+`MONGO_DB` per environment if you want them apart.
+
+The free plan sleeps after ~15 minutes without visitors and takes ~30–60 s to wake; change
+`plan: free` to `plan: starter` in `render.yaml` (or in the dashboard) to keep it always on.
+Keep one instance: rate limits live in memory.
+
 ## Layout
 
 | Folder | Job |
