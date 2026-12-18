@@ -5,6 +5,7 @@ import io
 from docx import Document
 
 from app.core.errors import RetrievalError
+from app.schemas.leads import Lead
 from app.schemas.sources import Chunk, Source, SourceStatus
 
 # ---------- files ----------
@@ -86,6 +87,31 @@ class FakeSourceRepo:
 
     async def delete(self, source_id: str) -> None:
         self.items.pop(source_id, None)
+
+
+class FakeLeadRepo:
+    """Same rules as LeadRepository.upsert, in memory."""
+
+    def __init__(self) -> None:
+        self.items: dict[str, Lead] = {}  # by email
+
+    async def upsert(self, *, email: str, name: str, phone: str | None,
+                     interest: str | None, score: int) -> None:
+        old = self.items.get(email)
+        if old is None:
+            self.items[email] = Lead(name=name, email=email, phone=phone,
+                                     interest=interest, score=score)
+            return
+        self.items[email] = old.model_copy(update={
+            "name": name,
+            "phone": phone or old.phone,
+            "interest": interest or old.interest,
+            "score": max(old.score, score),
+        })
+
+    async def list(self, min_score: int = 0) -> list[Lead]:
+        leads = [lead for lead in self.items.values() if lead.score >= min_score]
+        return sorted(leads, key=lambda lead: lead.created_at, reverse=True)
 
 
 class FakeVectorStore:

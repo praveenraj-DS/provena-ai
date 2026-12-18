@@ -5,9 +5,10 @@
 
 from fastapi import APIRouter
 
-from app.api.v1 import chat, health, sources
+from app.api.v1 import chat, health, leads, sources
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(health.admin_router)
 api_router.include_router(sources.router)
 api_router.include_router(chat.router)
+api_router.include_router(leads.router)
