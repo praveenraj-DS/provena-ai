@@ -46,10 +46,13 @@ class Settings(BaseSettings):
     # Abuse limits (per client IP, per rolling minute)
     rate_limit_per_minute: int = 20   # POST /chat and POST /leads together
     admin_fails_per_minute: int = 10  # wrong admin keys before a 429 lockout
-    # Behind a reverse proxy (nginx, Render, Railway...) set TRUST_PROXY=true
-    # so the client IP comes from X-Forwarded-For. Leave false otherwise:
-    # clients could fake that header to dodge the limits.
+    # Behind a reverse proxy set TRUST_PROXY=true so the visitor IP comes from
+    # CLIENT_IP_HEADER, a header the proxy overwrites on every request.
+    # Never use X-Forwarded-For here: visitors can prepend fake entries to it.
+    # Render (via Cloudflare) sets True-Client-IP; nginx commonly X-Real-IP.
+    # Leave TRUST_PROXY false without a proxy: the header could be faked.
     trust_proxy: bool = False
+    client_ip_header: str = "true-client-ip"
 
     # Database (MongoDB)
     mongo_uri: str

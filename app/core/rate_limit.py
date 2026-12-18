@@ -65,9 +65,10 @@ class SlidingWindow:
 
 def client_ip(request: Request, settings: Settings) -> str:
     if settings.trust_proxy:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
+        # Only a header the proxy itself overwrites; see Settings.client_ip_header.
+        real = request.headers.get(settings.client_ip_header, "").strip()
+        if real:
+            return real
     return request.client.host if request.client else "unknown"
 
 

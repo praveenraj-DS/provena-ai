@@ -67,3 +67,42 @@ def test_sliding_window_frees_up_after_the_window():
     now[0] = 60
     assert w.hit("ip") == 0          # first event expired
     assert w.hit("other") == 0       # keys are independent
+
+
+# --- Which IP the limits count --------------------------------------------------
+
+from starlette.requests import Request
+
+from app.core.rate_limit import client_ip
+
+
+def _request(headers: dict[str, str], peer: str = "10.0.0.1") -> Request:
+    raw = [(k.lower().encode(), v.encode()) for k, v in headers.items()]
+    return Request({"type": "http", "headers": raw, "client": (peer, 1234)})
+
+
+def _settings(**kw):
+    return get_settings().model_copy(update=kw)
+
+
+def test_without_proxy_trust_headers_are_ignored():
+    req = _request({"True-Client-IP": "8.8.8.8", "X-Forwarded-For": "6.6.6.6"})
+    assert client_ip(req, _settings(trust_proxy=False)) == "10.0.0.1"
+
+
+def test_behind_proxy_uses_the_header_the_proxy_overwrites():
+    # As seen on Render: the visitor prepended a fake X-Forwarded-For entry.
+    req = _request({"X-Forwarded-For": "6.6.6.6, 103.120.51.74, 172.71.195.93",
+                    "True-Client-IP": "103.120.51.74"})
+    assert client_ip(req, _settings(trust_proxy=True)) == "103.120.51.74"
+
+
+def test_fake_x_forwarded_for_alone_is_never_trusted():
+    req = _request({"X-Forwarded-For": "6.6.6.6"})
+    assert client_ip(req, _settings(trust_proxy=True)) == "10.0.0.1"
+
+
+def test_client_ip_header_is_configurable():
+    req = _request({"X-Real-IP": "5.5.5.5", "True-Client-IP": "8.8.8.8"})
+    s = _settings(trust_proxy=True, client_ip_header="x-real-ip")
+    assert client_ip(req, s) == "5.5.5.5"

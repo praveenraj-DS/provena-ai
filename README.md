@@ -60,7 +60,8 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 | `CORS_ORIGINS` | `[]` | Websites allowed to use the widget, e.g. `["https://www.example.com"]` |
 | `RATE_LIMIT_PER_MINUTE` | 20 | Chat + lead requests per visitor IP per minute (the owner's console is exempt) |
 | `ADMIN_FAILS_PER_MINUTE` | 10 | Wrong admin keys per IP before a one-minute lockout |
-| `TRUST_PROXY` | false | Read the visitor IP from `X-Forwarded-For`; only behind a reverse proxy |
+| `TRUST_PROXY` | false | Read the visitor IP from `CLIENT_IP_HEADER`; only behind a reverse proxy |
+| `CLIENT_IP_HEADER` | `true-client-ip` | Header the proxy overwrites with the real IP (Render: `true-client-ip`, nginx: `x-real-ip`). Never `X-Forwarded-For`: visitors can fake it |
 
 ### Security
 
