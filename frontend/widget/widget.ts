@@ -1,0 +1,280 @@
+/**
+ * Provena visitor chat widget.
+ *
+ * Embed on any page:
+ *   <script src="https://YOUR-SERVER/widget.js" data-title="Ask us" defer></script>
+ *
+ * Optional attributes: data-title, data-color (hex), data-api (API origin;
+ * defaults to where this script was loaded from).
+ *
+ * No framework: plain DOM inside a Shadow DOM, so the host page's CSS cannot
+ * leak in and ours cannot leak out. All text goes in via textContent, never
+ * innerHTML, so answers and sources can't inject markup.
+ */
+
+import css from './widget.css?inline'
+
+interface Citation {
+  label: string
+  snippet: string | null
+  url: string | null
+}
+interface ChatReply {
+  answer: string
+  citations: Citation[]
+  found: boolean
+  intent: 'question' | 'buying'
+}
+
+const script = document.currentScript as HTMLScriptElement | null
+const API = (script?.dataset.api || (script ? new URL(script.src).origin : location.origin)).replace(/\/$/, '')
+const TITLE = script?.dataset.title || 'Ask us'
+const COLOR = /^#[0-9a-f]{3,8}$/i.test(script?.dataset.color ?? '') ? script!.dataset.color! : '#171717'
+const LEAD_DONE_KEY = 'provena.leadSent'
+
+// ---------- tiny DOM helper ----------
+
+type Attrs = Record<string, string | boolean | ((e: Event) => void)>
+
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Attrs = {},
+  ...children: (Node | string | null | false)[]
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag)
+  for (const [k, v] of Object.entries(attrs)) {
+    if (typeof v === 'function') el.addEventListener(k.slice(2), v)
+    else if (v === true) el.setAttribute(k, '')
+    else if (v !== false) el.setAttribute(k, v)
+  }
+  for (const c of children) if (c) el.append(c)
+  return el
+}
+
+function svg(path: string): SVGSVGElement {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  s.setAttribute('viewBox', '0 0 24 24')
+  s.setAttribute('aria-hidden', 'true')
+  s.innerHTML = path // static icon markup only
+  return s
+}
+const ICON_CHAT = '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'
+const ICON_CLOSE = '<path d="M18 6 6 18M6 6l12 12"/>'
+const ICON_SEND = '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>'
+
+// ---------- API ----------
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`${API}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    throw new Error('Cannot reach the assistant right now. Please try again.')
+  }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const detail = Array.isArray(data?.detail) ? data.detail[0] : null
+    const field = detail?.loc?.[detail.loc.length - 1]
+    throw new Error(
+      data?.message ?? (detail ? `${field ? `${field}: ` : ''}${detail.msg}` : 'Something went wrong. Please try again.'),
+    )
+  }
+  return data as T
+}
+
+// ---------- UI ----------
+
+function mount() {
+  const host = h('div', { id: 'provena-widget' })
+  const root = host.attachShadow({ mode: 'open' })
+  root.append(h('style', {}, css))
+  host.style.setProperty('--pv-accent', COLOR)
+
+  const log = h('div', { class: 'log', role: 'log', 'aria-live': 'polite' })
+  const input = h('textarea', {
+    rows: '1',
+    maxlength: '2000',
+    placeholder: 'Type your question…',
+    'aria-label': 'Your question',
+  })
+  const send = h('button', { type: 'submit', class: 'send', 'aria-label': 'Send' }, svg(ICON_SEND))
+  const form = h('form', { class: 'composer' }, input, send)
+
+  const panel = h(
+    'section',
+    { class: 'panel', role: 'dialog', 'aria-label': TITLE, hidden: true },
+    h(
+      'header',
+      {},
+      h('div', {}, h('strong', {}, TITLE), h('span', {}, 'Answers from our own documents')),
+      h('button', { class: 'icon', 'aria-label': 'Close chat', onclick: () => toggle(false) }, svg(ICON_CLOSE)),
+    ),
+    log,
+    form,
+    h('footer', {}, 'Powered by Provena'),
+  )
+  const launcher = h(
+    'button',
+    { class: 'launcher', 'aria-label': `Open chat: ${TITLE}`, 'aria-expanded': 'false', onclick: () => toggle() },
+    svg(ICON_CHAT),
+  )
+  root.append(panel, launcher)
+  document.body.append(host)
+
+  let lastQuestion = ''
+  let busy = false
+  let leadForm: HTMLElement | null = null
+
+  function toggle(open = panel.hidden) {
+    panel.hidden = !open
+    launcher.setAttribute('aria-expanded', String(open))
+    launcher.replaceChildren(svg(open ? ICON_CLOSE : ICON_CHAT))
+    if (open) {
+      if (!log.childElementCount) {
+        bubble('bot', `Hi! Ask me anything about us. I answer from our own documents and show where each answer comes from.`)
+      }
+      input.focus()
+    }
+  }
+
+  function bubble(who: 'bot' | 'user' | 'error', text: string): HTMLElement {
+    const el = h('div', { class: `msg ${who}` }, h('p', {}, text))
+    log.append(el)
+    log.scrollTop = log.scrollHeight
+    return el
+  }
+
+  function citations(list: Citation[]): HTMLElement {
+    const quote = h('blockquote', { hidden: true })
+    let openIdx = -1
+    const chips = list.map((c, i) => {
+      const chip = h('button', { type: 'button', class: 'chip', title: c.label, 'aria-expanded': 'false' }, c.label)
+      chip.addEventListener('click', () => {
+        openIdx = openIdx === i ? -1 : i
+        chips.forEach((x, j) => x.setAttribute('aria-expanded', String(j === openIdx)))
+        quote.hidden = openIdx < 0
+        if (openIdx >= 0) {
+          quote.replaceChildren(c.snippet ?? 'No preview available.')
+          if (c.url) quote.append(h('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open page'))
+        }
+        log.scrollTop = log.scrollHeight
+      })
+      return chip
+    })
+    return h('div', { class: 'sources' }, h('div', { class: 'chips' }, ...chips), quote)
+  }
+
+  function showLeadForm(reason: string) {
+    if (leadForm || sessionStorage.getItem(LEAD_DONE_KEY)) return
+    const error = h('p', { class: 'err', hidden: true })
+    const submit = h('button', { type: 'submit', class: 'primary' }, 'Send my details')
+    const field = (name: string, label: string, type = 'text', required = false) =>
+      h(
+        'label',
+        {},
+        h('span', {}, label + (required ? '' : ' (optional)')),
+        h('input', { name, type, required, autocomplete: name === 'interest' ? 'off' : name }),
+      )
+    const f = h(
+      'form',
+      { class: 'lead' },
+      h('p', { class: 'lead-title' }, reason),
+      field('name', 'Name', 'text', true),
+      field('email', 'Email', 'email', true),
+      field('tel', 'Phone', 'tel'),
+      field('interest', 'What are you interested in?'),
+      error,
+      h(
+        'div',
+        { class: 'row' },
+        submit,
+        h('button', { type: 'button', class: 'ghost', onclick: () => close() }, 'Not now'),
+      ),
+    )
+    const close = () => {
+      f.remove()
+      leadForm = null
+    }
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const data = new FormData(f)
+      const value = (k: string) => String(data.get(k) ?? '').trim()
+      submit.disabled = true
+      error.hidden = true
+      try {
+        await post('/api/v1/leads', {
+          name: value('name'),
+          email: value('email'),
+          phone: value('tel'),
+          interest: value('interest'),
+          message: lastQuestion,
+        })
+        sessionStorage.setItem(LEAD_DONE_KEY, '1')
+        close()
+        bubble('bot', `Thanks, ${value('name').split(' ')[0]}! Our team will get back to you soon.`)
+      } catch (err) {
+        error.textContent = (err as Error).message
+        error.hidden = false
+        submit.disabled = false
+      }
+    })
+    leadForm = f
+    log.append(f)
+    log.scrollTop = log.scrollHeight
+    ;(f.querySelector('input') as HTMLInputElement).focus()
+  }
+
+  async function ask(question: string) {
+    if (!question || busy) return
+    busy = true
+    send.disabled = true
+    lastQuestion = question
+    input.value = ''
+    bubble('user', question)
+    const typing = h('div', { class: 'msg bot typing', 'aria-label': 'Assistant is typing' }, h('span'), h('span'), h('span'))
+    log.append(typing)
+    log.scrollTop = log.scrollHeight
+    try {
+      const reply = await post<ChatReply>('/api/v1/chat', { message: question })
+      typing.remove()
+      const el = bubble('bot', reply.answer)
+      if (!reply.found) el.classList.add('muted')
+      if (reply.citations.length) el.append(citations(reply.citations))
+      if (reply.intent === 'buying') showLeadForm('Want a quote or a call back? Leave your details.')
+      else if (!reply.found) showLeadForm('We can answer this personally. Leave your details.')
+    } catch (err) {
+      typing.remove()
+      bubble('error', (err as Error).message)
+    } finally {
+      busy = false
+      send.disabled = false
+      log.scrollTop = log.scrollHeight
+    }
+  }
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault()
+    ask(input.value.trim())
+  })
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      ask(input.value.trim())
+    }
+  })
+  root.addEventListener('keydown', (e) => {
+    if ((e as KeyboardEvent).key === 'Escape' && !panel.hidden) {
+      toggle(false)
+      launcher.focus()
+    }
+  })
+}
+
+if (!document.getElementById('provena-widget')) {
+  if (document.body) mount()
+  else document.addEventListener('DOMContentLoaded', mount)
+}

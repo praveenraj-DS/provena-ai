@@ -22,12 +22,14 @@ from app.core.config import get_settings  # noqa: E402
 
 get_settings.cache_clear()
 
-from app.main import app as fastapi_app  # noqa: E402
+from app.main import create_app  # noqa: E402
 
 
 @pytest.fixture
-def app():
-    return fastapi_app
+def app(tmp_path):
+    # A fresh app per test, without the built UI, so tests never depend on
+    # whether `npm run build` has been run.
+    return create_app(ui_dir=tmp_path / "no-ui")
 
 
 @pytest.fixture

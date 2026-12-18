@@ -21,14 +21,39 @@ copy .env.example .env
 # 5. Create the Pinecone index once
 python -m scripts.init_pinecone
 
-# 6. Run the API
+# 6. Build the console and chat widget (needs Node.js 20+)
+cd frontend && npm install && npm run build && cd ..
+
+# 7. Run the API; it also serves the console
 uvicorn app.main:app --reload
 
-# 7. Run the tests (no network needed)
+# 8. Run the tests (no network needed)
 pytest
 ```
 
-Admin routes need the header `X-Admin-Key: <ADMIN_API_KEY>`. `GET /health` shows whether MongoDB is reachable.
+Open http://127.0.0.1:8000 and sign in with your `ADMIN_API_KEY`. Admin API routes need the
+header `X-Admin-Key: <ADMIN_API_KEY>`. `GET /health` shows whether MongoDB is reachable.
+
+### Console screens
+
+- **Home**: sources ready, leads this week, hot leads, recent activity, and the widget embed code.
+- **Knowledge**: upload PDF/DOCX/CSV or add a URL, watch status live, delete; test the assistant
+  with clickable citations that show the exact source text.
+- **Leads**: search, "Hot only" filter (score 60+), CSV export, details panel.
+
+### Chat widget for your website
+
+```html
+<script src="https://YOUR-SERVER/widget.js" data-title="Ask us" defer></script>
+```
+
+Optional: `data-color="#0f766e"`, `data-api="https://api.example.com"`. Add your website's origin
+to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
+
+### Working on the UI
+
+Run the API on port 8000, then `cd frontend && npm run dev` and open http://localhost:5173. Vite
+forwards `/api` and `/health` to the API, so changes show instantly.
 
 ## Layout
 
@@ -40,4 +65,5 @@ Admin routes need the header `X-Admin-Key: <ADMIN_API_KEY>`. `GET /health` shows
 | `app/clients` | Connections to MongoDB, Pinecone, Groq |
 | `app/core` | Config, errors, admin-key security, logging |
 | `app/schemas` | Pydantic models |
-| `ui/` | Agent Console (`index.html`) |
+| `frontend/src` | Admin console: React, TypeScript, Tailwind, shadcn/ui, TanStack Query |
+| `frontend/widget` | Visitor chat widget: plain TypeScript in a Shadow DOM, builds to `widget.js` |

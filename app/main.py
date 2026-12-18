@@ -1,9 +1,11 @@
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pymongo.errors import PyMongoError
 
 from app.api.v1 import health
@@ -14,6 +16,9 @@ from app.core.errors import DependencyUnavailable, ProvenaError
 from app.core.logging import log_requests, setup_logging
 
 log = logging.getLogger("provena")
+
+# Output of `npm run build` in frontend/.
+UI_DIR = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
 
 @asynccontextmanager
@@ -48,7 +53,20 @@ async def handle_unexpected_error(request: Request, exc: Exception) -> JSONRespo
     return JSONResponse(status_code=500, content=ProvenaError().to_dict())
 
 
-def create_app() -> FastAPI:
+def mount_ui(app: FastAPI, directory: Path) -> bool:
+    """Serve the built console at "/" and the visitor widget at "/widget.js".
+
+    Mounted last, so API routes always win. Skipped (with a log line) when the
+    frontend has not been built, so the API still runs on its own.
+    """
+    if not (directory / "index.html").is_file():
+        log.info("UI not built (%s missing); serving the API only", directory / "index.html")
+        return False
+    app.mount("/", StaticFiles(directory=directory, html=True), name="ui")
+    return True
+
+
+def create_app(ui_dir: Path = UI_DIR) -> FastAPI:
     setup_logging()
     settings = get_settings()
 
@@ -68,6 +86,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.public_router)
     app.include_router(api_router)
+    mount_ui(app, ui_dir)
     return app
 
 
