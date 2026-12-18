@@ -1,0 +1,50 @@
+"""Source management (admin only): add files and URLs, list, check, delete.
+
+Adding returns 202 at once with status "processing"; the work continues in
+the background. Poll GET /sources/{id} until status is "ready" or "failed".
+"""
+
+from fastapi import APIRouter, BackgroundTasks, UploadFile, status
+
+from app.api.deps import AdminKey, Ingestion
+from app.core.errors import IngestionError
+from app.schemas.sources import Source, UrlSourceRequest
+from app.services.ingestion.pipeline import MAX_FILE_BYTES
+
+router = APIRouter(prefix="/sources", tags=["sources"], dependencies=[AdminKey])
+
+
+@router.post("/upload", status_code=status.HTTP_202_ACCEPTED)
+async def upload_source(file: UploadFile, service: Ingestion, tasks: BackgroundTasks) -> Source:
+    # Read one byte past the limit, so an oversized file is caught without
+    # reading all of it.
+    data = await file.read(MAX_FILE_BYTES + 1)
+    filename = file.filename or ""
+    if not filename:
+        raise IngestionError("The upload has no file name.")
+    source = await service.create_file_source(filename, data)
+    tasks.add_task(service.process_file, source, data)
+    return source
+
+
+@router.post("/url", status_code=status.HTTP_202_ACCEPTED)
+async def add_url_source(body: UrlSourceRequest, service: Ingestion,
+                         tasks: BackgroundTasks) -> Source:
+    source = await service.create_url_source(str(body.url))
+    tasks.add_task(service.process_url, source)
+    return source
+
+
+@router.get("")
+async def list_sources(service: Ingestion) -> list[Source]:
+    return await service.list()
+
+
+@router.get("/{source_id}")
+async def get_source(source_id: str, service: Ingestion) -> Source:
+    return await service.get(source_id)
+
+
+@router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_source(source_id: str, service: Ingestion) -> None:
+    await service.delete(source_id)

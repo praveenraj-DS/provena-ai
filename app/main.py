@@ -10,7 +10,7 @@ from app.api.v1 import health
 from app.api.v1.router import api_router
 from app.clients import mongo
 from app.core.config import get_settings
-from app.core.errors import ProvenaError
+from app.core.errors import DependencyUnavailable, ProvenaError
 from app.core.logging import log_requests, setup_logging
 
 log = logging.getLogger("provena")
@@ -31,6 +31,15 @@ async def lifespan(app: FastAPI):
 
 async def handle_provena_error(request: Request, exc: ProvenaError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content=exc.to_dict())
+
+
+async def handle_mongo_error(request: Request, exc: PyMongoError) -> JSONResponse:
+    # Database down, unreachable or rejecting credentials: the client can retry.
+    log.error("MongoDB error on %s %s: %s", request.method, request.url.path,
+              exc.__class__.__name__)
+    err = DependencyUnavailable("The database is not reachable. Please retry.",
+                                service="mongodb")
+    return JSONResponse(status_code=err.status_code, content=err.to_dict())
 
 
 async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
@@ -54,6 +63,7 @@ def create_app() -> FastAPI:
     app.middleware("http")(log_requests)
 
     app.add_exception_handler(ProvenaError, handle_provena_error)
+    app.add_exception_handler(PyMongoError, handle_mongo_error)
     app.add_exception_handler(Exception, handle_unexpected_error)
 
     app.include_router(health.public_router)

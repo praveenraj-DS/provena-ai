@@ -95,6 +95,14 @@ class Unauthorized(ProvenaError):
     default_message = "Missing or invalid admin key."
 
 
+class NotFound(ProvenaError):
+    """The requested record does not exist."""
+
+    status_code = 404  # Not Found
+    code = "not_found"
+    default_message = "The requested item was not found."
+
+
 class DependencyUnavailable(ProvenaError):
     """A service the app needs at startup (MongoDB, Pinecone) is not reachable."""
 

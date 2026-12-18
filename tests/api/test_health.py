@@ -1,5 +1,6 @@
 import pytest
 from fastapi import APIRouter
+from pymongo.errors import ServerSelectionTimeoutError
 
 from app.core.errors import LLMError
 
@@ -50,6 +51,10 @@ def failing_routes(app):
     def provena_error():
         raise LLMError(provider="groq", attempt=3)
 
+    @router.get("/mongo-error")
+    def mongo_error():
+        raise ServerSelectionTimeoutError("bad auth : authentication failed")
+
     @router.get("/unexpected-error")
     def unexpected_error():
         raise RuntimeError("secret internals")
@@ -68,6 +73,13 @@ def test_provena_error_uses_its_status_and_body(client, failing_routes):
         "message": "The language model is temporarily unavailable. Please retry.",
         "details": {"provider": "groq", "attempt": 3},
     }
+
+
+def test_mongo_error_is_503_without_details(client, failing_routes):
+    r = client.get("/_test/mongo-error")
+    assert r.status_code == 503
+    assert r.json()["error"] == "dependency_unavailable"
+    assert "auth" not in r.text
 
 
 def test_unexpected_error_hides_internals(client, failing_routes):

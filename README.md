@@ -16,7 +16,7 @@ pip install -r requirements.txt
 #    (set ADMIN_API_KEY to a long random value)
 copy .env.example .env
 
-# 4. Start MongoDB locally (default: mongodb://localhost:27017)
+# 4. Create a free MongoDB Atlas cluster (M0) and put its connection string in MONGO_URI
 
 # 5. Create the Pinecone index once
 python -m scripts.init_pinecone

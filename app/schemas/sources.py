@@ -1,12 +1,20 @@
+from datetime import datetime, timezone
 from typing import Literal
-from pydantic import BaseModel, Field, model_validator
+
+from pydantic import BaseModel, Field, HttpUrl, model_validator
 
 SourceType = Literal["pdf", "docx", "web", "csv"]
+SourceStatus = Literal["processing", "ready", "failed"]
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 class ChunkMetadata(BaseModel):
     source_type: SourceType
     doc_name: str
+    source_id: str | None = None
     page: int | None = Field(default=None, ge=1)
     line_start: int | None = Field(default=None, ge=1)
     line_end: int | None = Field(default=None, ge=1)
@@ -30,3 +38,21 @@ class Chunk(BaseModel):
     id: str
     text: str = Field(min_length=1)
     metadata: ChunkMetadata
+
+
+class Source(BaseModel):
+    """A file or web page the business added, and how far its ingestion got."""
+
+    id: str
+    doc_name: str
+    source_type: SourceType
+    status: SourceStatus = "processing"
+    chunk_count: int = Field(default=0, ge=0)
+    error: str | None = None
+    url: str | None = None
+    created_at: datetime = Field(default_factory=_now)
+    updated_at: datetime = Field(default_factory=_now)
+
+
+class UrlSourceRequest(BaseModel):
+    url: HttpUrl
