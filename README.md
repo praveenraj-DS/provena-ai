@@ -37,7 +37,7 @@ header `X-Admin-Key: <ADMIN_API_KEY>`. `GET /health` shows whether MongoDB is re
 ### Console screens
 
 - **Home**: sources ready, leads this week, hot leads, recent activity, and the widget embed code.
-- **Knowledge**: upload PDF/DOCX/CSV or add a URL, watch status live, delete; test the assistant
+- **Knowledge**: upload PDF/DOCX/CSV or an image (PNG/JPG/WEBP), or add a URL, watch status live, delete; test the assistant
   with clickable citations that show the exact source text.
 - **Leads**: search, "Hot only" filter (score 60+), CSV export, details panel.
 
@@ -80,6 +80,15 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 
 One public page per URL (no crawling, no login, no JavaScript rendering), up to 5 MB and 15 s.
 For PDF or Word links, download the file and upload it instead.
+
+### Text in pictures (OCR)
+
+PDF pages that are mostly pictures (posters, tickets, scans) and uploaded images are read with
+[Tesseract](https://github.com/tesseract-ocr/tesseract). The Docker image installs it; for local
+runs, install Tesseract and put it on `PATH` (without it, picture text is skipped and image
+uploads fail with a clear message). Sources with text read this way, or with very little text,
+show an info icon in **Knowledge**. OCR reads clear printed text well; stylised logo lettering
+and handwriting are often missed.
 
 ### Working on the UI
 

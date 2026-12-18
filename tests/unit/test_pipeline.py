@@ -38,7 +38,7 @@ def test_create_saves_processing_source(service, repo):
 @pytest.mark.parametrize("name,data,msg", [
     ("a.pdf", b"", "empty"),
     ("a.pdf", b"x" * (MAX_FILE_BYTES + 1), "10 MB"),
-    ("a.txt", b"hello", "Only PDF"),
+    ("a.txt", b"hello", "Supported files"),
 ])
 def test_create_rejects_bad_files(service, repo, name, data, msg):
     with pytest.raises(IngestionError, match=msg):

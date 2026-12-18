@@ -80,10 +80,11 @@ class FakeSourceRepo:
         return sorted(self.items.values(), key=lambda s: s.created_at, reverse=True)
 
     async def set_status(self, source_id: str, status: SourceStatus, *,
-                         chunk_count: int = 0, error: str | None = None) -> None:
+                         chunk_count: int = 0, error: str | None = None,
+                         notice: str | None = None) -> None:
         s = self.items[source_id]
-        self.items[source_id] = s.model_copy(
-            update={"status": status, "chunk_count": chunk_count, "error": error})
+        self.items[source_id] = s.model_copy(update={
+            "status": status, "chunk_count": chunk_count, "error": error, "notice": notice})
 
     async def delete(self, source_id: str) -> None:
         self.items.pop(source_id, None)

@@ -3,7 +3,8 @@
 Every loader returns a list of Line. The position fields are what citations
 show later, so each loader keeps the most precise position its format has:
 
-    PDF   page + line on that page
+    PDF   page + line on that page (text read from images follows the page text)
+    Image line in the text read from the picture
     DOCX  paragraph number (Word files have no fixed pages or lines)
     CSV   line in the file, plus the data row number
     Web   line number in the cleaned page text
@@ -27,6 +28,7 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 from app.core.errors import IngestionError
+from app.services.ingestion import ocr
 
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 FETCH_TIMEOUT_SECONDS = 15.0
@@ -45,6 +47,7 @@ class Line:
     number: int               # 1-based position within its page / document
     page: int | None = None   # PDF only
     row_id: int | None = None  # CSV only: 1 = first data row
+    ocr: bool = False          # read from a picture, so it may contain mistakes
 
 
 def _clean(text: str) -> str:
@@ -53,8 +56,48 @@ def _clean(text: str) -> str:
 
 def _require_text(lines: list[Line], name: str) -> list[Line]:
     if not lines:
-        raise IngestionError("No extractable text found.", doc_name=name)
+        raise IngestionError("No readable text found.", doc_name=name)
     return lines
+
+
+# ---------- Text in pictures (OCR) ----------
+
+# A PDF page with less text than this, and pictures on it, gets OCR.
+OCR_PAGE_MIN_CHARS = 200
+OCR_MAX_PAGES = 20             # per document, to bound processing time
+OCR_MAX_IMAGES_PER_PAGE = 5
+OCR_MIN_IMAGE_SIDE = 120       # skip icons and logos
+
+_ALNUM = re.compile(r"[^\W_]", re.UNICODE)
+
+
+def _ocr_lines(text: str) -> list[str]:
+    """Clean OCR output, dropping lines that are mostly noise from artwork."""
+    kept = []
+    for raw in text.splitlines():
+        cleaned = _clean(raw)
+        letters = len(_ALNUM.findall(cleaned))
+        if letters >= 2 and letters >= 0.5 * len(cleaned.replace(" ", "")):
+            kept.append(cleaned)
+    return kept
+
+
+def _pdf_page_images(page) -> list:
+    """The page's pictures big enough to hold text; unreadable ones skipped."""
+    images = []
+    try:
+        for image_file in page.images:
+            if len(images) >= OCR_MAX_IMAGES_PER_PAGE:
+                break
+            try:
+                img = image_file.image
+            except Exception:  # odd encodings (JBIG2, CMYK masks...) just skip
+                continue
+            if img is not None and min(img.size) >= OCR_MIN_IMAGE_SIDE:
+                images.append(img)
+    except Exception:
+        return []
+    return images
 
 
 # ---------- PDF ----------
@@ -65,16 +108,49 @@ def load_pdf(data: bytes, name: str) -> list[Line]:
         if reader.is_encrypted and not reader.decrypt(""):
             raise IngestionError("The PDF is password-protected.", doc_name=name)
         lines: list[Line] = []
+        ocr_pages = 0
         for page_no, page in enumerate(reader.pages, start=1):
-            text = page.extract_text() or ""
-            for line_no, raw in enumerate(text.splitlines(), start=1):
+            raw_lines = (page.extract_text() or "").splitlines()
+            page_chars = 0
+            for line_no, raw in enumerate(raw_lines, start=1):
                 cleaned = _clean(raw)
                 if cleaned:
                     lines.append(Line(cleaned, line_no, page=page_no))
+                    page_chars += len(cleaned)
+
+            # Mostly a picture (poster, ticket, scan): read the text in it.
+            short = page_chars < OCR_PAGE_MIN_CHARS
+            if short and ocr_pages < OCR_MAX_PAGES and ocr.available():
+                images = _pdf_page_images(page)
+                if images:
+                    ocr_pages += 1
+                    line_no = len(raw_lines)
+                    for img in images:
+                        try:
+                            found = _ocr_lines(ocr.read_text(img))
+                        except ocr.OcrError:
+                            continue
+                        for cleaned in found:
+                            line_no += 1
+                            lines.append(Line(cleaned, line_no, page=page_no, ocr=True))
     except IngestionError:
         raise
     except (PdfReadError, ValueError, KeyError) as exc:
         raise IngestionError("The PDF could not be read.", doc_name=name) from exc
+    return _require_text(lines, name)
+
+
+# ---------- Image ----------
+
+def load_image(data: bytes, name: str) -> list[Line]:
+    if not ocr.available():
+        raise IngestionError("Reading text from images isn't set up on this server.",
+                             doc_name=name)
+    try:
+        text = ocr.read_text(ocr.open_image(data))
+    except ocr.OcrError as exc:
+        raise IngestionError(str(exc), doc_name=name) from exc
+    lines = [Line(t, n, ocr=True) for n, t in enumerate(_ocr_lines(text), start=1)]
     return _require_text(lines, name)
 
 
@@ -235,12 +311,20 @@ FILE_LOADERS = {
     "pdf": load_pdf,
     "docx": load_docx,
     "csv": load_csv,
+    "image": load_image,
+}
+
+_EXTENSIONS = {
+    "pdf": "pdf", "docx": "docx", "csv": "csv",
+    "png": "image", "jpg": "image", "jpeg": "image", "webp": "image",
 }
 
 
 def file_type(filename: str) -> str:
-    """'pdf', 'docx' or 'csv' from the file name; IngestionError otherwise."""
+    """The source type from the file name; IngestionError if unsupported."""
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if ext not in FILE_LOADERS:
-        raise IngestionError("Only PDF, DOCX and CSV files are supported.", doc_name=filename)
-    return ext
+    if ext not in _EXTENSIONS:
+        raise IngestionError(
+            "Supported files: PDF, DOCX, CSV and images (PNG, JPG, WEBP).",
+            doc_name=filename)
+    return _EXTENSIONS[ext]

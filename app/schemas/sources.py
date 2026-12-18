@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, HttpUrl, model_validator
 
-SourceType = Literal["pdf", "docx", "web", "csv"]
+SourceType = Literal["pdf", "docx", "web", "csv", "image"]
 SourceStatus = Literal["processing", "ready", "failed"]
 
 
@@ -49,6 +49,8 @@ class Source(BaseModel):
     status: SourceStatus = "processing"
     chunk_count: int = Field(default=0, ge=0)
     error: str | None = None
+    # Shown with a ready source, e.g. "text was read from images (OCR)".
+    notice: str | None = None
     url: str | None = None
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)

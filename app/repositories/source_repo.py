@@ -45,6 +45,7 @@ class SourceRepository:
         *,
         chunk_count: int = 0,
         error: str | None = None,
+        notice: str | None = None,
     ) -> None:
         await self._col.update_one(
             {"_id": source_id},
@@ -52,6 +53,7 @@ class SourceRepository:
                 "status": status,
                 "chunk_count": chunk_count,
                 "error": error,
+                "notice": notice,
                 "updated_at": datetime.now(timezone.utc),
             }},
         )

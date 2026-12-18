@@ -22,7 +22,7 @@ def test_pdf_keeps_page_and_line_numbers():
 
 
 def test_pdf_without_text_fails():
-    with pytest.raises(IngestionError, match="No extractable text"):
+    with pytest.raises(IngestionError, match="No readable text"):
         load_pdf(make_pdf([[]]), "scan.pdf")
 
 
@@ -50,7 +50,7 @@ def test_docx_garbage_fails():
 
 
 def test_docx_without_text_fails():
-    with pytest.raises(IngestionError, match="No extractable text"):
+    with pytest.raises(IngestionError, match="No readable text"):
         load_docx(make_docx(["", "  "]), "empty.docx")
 
 
@@ -184,5 +184,5 @@ def test_file_type_accepts_supported(name, expected):
 
 @pytest.mark.parametrize("name", ["a.txt", "a.doc", "pdf", "a.xlsx", ""])
 def test_file_type_rejects_others(name):
-    with pytest.raises(IngestionError, match="Only PDF, DOCX and CSV"):
+    with pytest.raises(IngestionError, match="Supported files: PDF, DOCX, CSV"):
         file_type(name)

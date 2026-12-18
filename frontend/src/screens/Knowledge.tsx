@@ -1,4 +1,4 @@
-import { ExternalLink, Globe, Link2, Loader2, Plus, Trash2, Upload } from 'lucide-react'
+import { ExternalLink, Globe, Info, Link2, Loader2, Plus, Trash2, Upload } from 'lucide-react'
 import { useRef, useState, type DragEvent, type FormEvent } from 'react'
 
 import { StatusBadge, TypeBadge } from '@/components/badges'
@@ -14,7 +14,7 @@ import type { Source } from '@/lib/api'
 import { shortDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const ACCEPT = '.pdf,.docx,.csv'
+const ACCEPT = '.pdf,.docx,.csv,.png,.jpg,.jpeg,.webp'
 const MAX_MB = 10
 
 export function KnowledgeScreen() {
@@ -79,7 +79,7 @@ function AddKnowledge() {
             {upload.isPending ? <Loader2 className="size-5 animate-spin" /> : <Upload className="size-5" />}
           </span>
           <span className="text-sm font-medium">Click to upload or drag and drop</span>
-          <span className="text-xs text-muted-foreground">PDF, DOCX or CSV · up to {MAX_MB} MB</span>
+          <span className="text-xs text-muted-foreground">PDF, DOCX, CSV or image (PNG, JPG) · up to {MAX_MB} MB</span>
         </button>
         <input
           ref={input}
@@ -191,6 +191,14 @@ function SourceRow({ source: s }: { source: Source }) {
               <StatusBadge status={s.status} />
             </TooltipTrigger>
             <TooltipContent className="max-w-xs">{s.error}</TooltipContent>
+          </Tooltip>
+        ) : s.status === 'ready' && s.notice ? (
+          <Tooltip>
+            <TooltipTrigger className="inline-flex items-center gap-1.5">
+              <StatusBadge status={s.status} />
+              <Info className="size-4 text-amber-600" aria-label="Note about this source" />
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs">{s.notice}</TooltipContent>
           </Tooltip>
         ) : (
           <StatusBadge status={s.status} />

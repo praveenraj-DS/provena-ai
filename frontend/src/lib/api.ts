@@ -1,6 +1,6 @@
 // Typed client for the Provena API. Shapes mirror app/schemas/*.py.
 
-export type SourceType = 'pdf' | 'docx' | 'csv' | 'web'
+export type SourceType = 'pdf' | 'docx' | 'csv' | 'web' | 'image'
 export type SourceStatus = 'processing' | 'ready' | 'failed'
 
 export interface Source {
@@ -10,6 +10,7 @@ export interface Source {
   status: SourceStatus
   chunk_count: number
   error: string | null
+  notice: string | null
   url: string | null
   created_at: string
   updated_at: string

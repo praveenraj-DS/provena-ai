@@ -21,6 +21,22 @@ log = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 
+# Below this much text in a whole document, warn that content may be missing.
+LOW_TEXT_CHARS = 200
+
+OCR_NOTICE = "Some text was read from images (OCR) and may contain mistakes."
+LOW_TEXT_NOTICE = ("Very little text was found. If this file is mostly pictures or "
+                   "scans, some of its content can't be searched.")
+
+
+def notice_for(lines: list[Line], source_type: str) -> str | None:
+    """A note for the owner when the text may be incomplete or imperfect."""
+    if any(line.ocr for line in lines):
+        return OCR_NOTICE
+    if source_type == "pdf" and sum(len(line.text) for line in lines) < LOW_TEXT_CHARS:
+        return LOW_TEXT_NOTICE
+    return None
+
 
 class IngestionService:
     def __init__(self, sources: SourceRepository, vectors: VectorStore) -> None:
@@ -80,8 +96,11 @@ class IngestionService:
                 url=source.url,
             )
             await self.vectors.upsert(chunks)
-            await self.sources.set_status(source.id, "ready", chunk_count=len(chunks))
-            log.info("ingested source=%s chunks=%d", source.id, len(chunks))
+            notice = notice_for(lines, source.source_type)
+            await self.sources.set_status(source.id, "ready", chunk_count=len(chunks),
+                                          notice=notice)
+            log.info("ingested source=%s chunks=%d ocr_lines=%d", source.id, len(chunks),
+                     sum(1 for line in lines if line.ocr))
         except Exception as exc:
             message = exc.message if isinstance(exc, ProvenaError) else "Unexpected error while processing."
             if not isinstance(exc, ProvenaError):
