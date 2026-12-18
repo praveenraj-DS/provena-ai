@@ -92,9 +92,61 @@ def test_html_keeps_readable_text_only():
                                                      (3, "Pro costs"), (4, "$20.")]
 
 
-def _fetch(handler):
-    return asyncio.run(fetch_url("https://acme.test/pricing",
-                                 transport=httpx.MockTransport(handler)))
+async def _public(host):
+    return ["93.184.216.34"]
+
+
+def _fetch(handler, url="https://acme.test/pricing", resolve=_public):
+    return asyncio.run(fetch_url(url, transport=httpx.MockTransport(handler), resolve=resolve))
+
+
+def _page(req):
+    return httpx.Response(200, html=HTML, headers={"content-type": "text/html"})
+
+
+# ---------- SSRF protection ----------
+
+
+@pytest.mark.parametrize("url", [
+    "http://127.0.0.1/admin", "http://localhost:8000/", "http://10.0.0.5/", "http://192.168.1.1/",
+    "http://169.254.169.254/latest/meta-data/", "http://[::1]/", "http://0.0.0.0/",
+    "ftp://acme.test/file", "file:///etc/passwd",
+])
+def test_private_or_non_http_urls_are_refused(url):
+    async def resolve(host):
+        return ["127.0.0.1"]  # localhost resolves locally
+    with pytest.raises(IngestionError):
+        _fetch(_page, url=url, resolve=resolve)
+
+
+def test_host_resolving_to_a_private_address_is_refused():
+    async def internal(host):
+        return ["93.184.216.34", "10.1.2.3"]  # one bad address is enough
+    with pytest.raises(IngestionError, match="private network"):
+        _fetch(_page, resolve=internal)
+
+
+def test_redirect_to_a_private_address_is_refused():
+    def handler(req):
+        if req.url.host == "acme.test":
+            return httpx.Response(302, headers={"location": "http://169.254.169.254/"})
+        return _page(req)
+    with pytest.raises(IngestionError, match="private network"):
+        _fetch(handler)
+
+
+def test_public_redirects_are_followed():
+    def handler(req):
+        if req.url.path == "/old":
+            return httpx.Response(301, headers={"location": "/pricing"})
+        return _page(req)
+    title, _ = _fetch(handler, url="https://acme.test/old")
+    assert title == "Acme Pricing"
+
+
+def test_endless_redirects_stop():
+    with pytest.raises(IngestionError, match="redirects too many"):
+        _fetch(lambda req: httpx.Response(302, headers={"location": "/loop"}))
 
 
 def test_fetch_url_returns_lines():

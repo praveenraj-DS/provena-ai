@@ -12,9 +12,10 @@ class Settings(BaseSettings):
     app_env: str = "development"
     # The business the bot speaks for (shown to the model in its instructions).
     business_name: str = "our company"
-    # Origins allowed to call the API from a browser (the UI).
-    # In .env: CORS_ORIGINS=["http://localhost:5500","http://127.0.0.1:5500"]
-    cors_origins: list[str] = ["http://localhost:5500", "http://127.0.0.1:5500"]
+    # Other websites allowed to call the API from a browser: the sites that
+    # embed widget.js. The console is served by this API, so it needs no entry.
+    # In .env: CORS_ORIGINS=["https://www.example.com"]
+    cors_origins: list[str] = []
 
     # Security: one admin key protects source and lead admin routes.
     admin_api_key: SecretStr
@@ -41,6 +42,14 @@ class Settings(BaseSettings):
     # is not in the sources. (Measured on a resume: real questions 0.21+,
     # off-topic 0.07-0.17.) Override with RETRIEVAL_MIN_SCORE in .env.
     retrieval_min_score: float = 0.15
+
+    # Abuse limits (per client IP, per rolling minute)
+    rate_limit_per_minute: int = 20   # POST /chat and POST /leads together
+    admin_fails_per_minute: int = 10  # wrong admin keys before a 429 lockout
+    # Behind a reverse proxy (nginx, Render, Railway...) set TRUST_PROXY=true
+    # so the client IP comes from X-Forwarded-For. Leave false otherwise:
+    # clients could fake that header to dodge the limits.
+    trust_proxy: bool = False
 
     # Database (MongoDB)
     mongo_uri: str

@@ -91,7 +91,18 @@ def test_unexpected_error_hides_internals(client, failing_routes):
 
 # ---------- CORS ----------
 
-def test_cors_allows_ui_origin_with_admin_header(client):
+def test_cors_allows_ui_origin_with_admin_header(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.core.config import get_settings
+    from app.main import create_app
+    monkeypatch.setenv("CORS_ORIGINS", '["http://localhost:5500"]')
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+    finally:
+        monkeypatch.delenv("CORS_ORIGINS")
+        get_settings.cache_clear()
     r = client.options(PING, headers={
         "Origin": "http://localhost:5500",
         "Access-Control-Request-Method": "GET",

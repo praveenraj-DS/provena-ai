@@ -1,5 +1,6 @@
 import { Bot, ChevronDown, FileText, Globe, Loader2, MessageCircle, RotateCcw, SendHorizontal, ShoppingCart, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { toast } from 'sonner'
 
 import { Answer } from '@/components/Answer'
 import { Button } from '@/components/ui/button'
@@ -73,7 +74,9 @@ export function ChatBubble() {
       const reply = await api.chat(question, all ? undefined : picked)
       setMessages((m) => [...m, { role: 'bot', reply }])
     } catch (err) {
-      setMessages((m) => [...m, { role: 'error', text: err instanceof Error ? err.message : 'Something went wrong.' }])
+      const text = err instanceof Error ? err.message : 'Something went wrong.'
+      toast.error(text) // UI-5: API errors as a toast, with the server's message
+      setMessages((m) => [...m, { role: 'error', text }])
     } finally {
       setBusy(false)
     }

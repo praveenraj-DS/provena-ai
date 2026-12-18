@@ -27,3 +27,14 @@ def test_api_runs_without_built_ui(tmp_path):
     client = TestClient(create_app(ui_dir=tmp_path / "missing"), raise_server_exceptions=False)
     assert client.get("/").status_code == 404
     assert client.get("/health").status_code == 200
+
+
+def test_security_headers(tmp_path):
+    client = build(tmp_path)
+    page = client.get("/")
+    assert page.headers["X-Content-Type-Options"] == "nosniff"
+    assert page.headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in page.headers["Content-Security-Policy"]
+    api = client.get("/health")
+    assert api.headers["X-Content-Type-Options"] == "nosniff"
+    assert "Content-Security-Policy" not in api.headers

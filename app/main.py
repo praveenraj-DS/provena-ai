@@ -12,7 +12,9 @@ from app.api.v1 import health
 from app.api.v1.router import api_router
 from app.clients import mongo
 from app.core.config import get_settings
-from app.core.errors import DependencyUnavailable, ProvenaError
+from app.core import rate_limit
+from app.core.errors import DependencyUnavailable, ProvenaError, RateLimited
+from app.core.headers import security_headers
 from app.core.logging import log_requests, setup_logging
 
 log = logging.getLogger("provena")
@@ -35,7 +37,10 @@ async def lifespan(app: FastAPI):
 
 
 async def handle_provena_error(request: Request, exc: ProvenaError) -> JSONResponse:
-    return JSONResponse(status_code=exc.status_code, content=exc.to_dict())
+    headers = None
+    if isinstance(exc, RateLimited) and "retry_after" in exc.details:
+        headers = {"Retry-After": str(exc.details["retry_after"])}
+    return JSONResponse(status_code=exc.status_code, content=exc.to_dict(), headers=headers)
 
 
 async def handle_mongo_error(request: Request, exc: PyMongoError) -> JSONResponse:
@@ -71,6 +76,7 @@ def create_app(ui_dir: Path = UI_DIR) -> FastAPI:
     settings = get_settings()
 
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
+    rate_limit.install(app, settings)
 
     app.add_middleware(
         CORSMiddleware,
@@ -78,6 +84,7 @@ def create_app(ui_dir: Path = UI_DIR) -> FastAPI:
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type", "X-Admin-Key"],
     )
+    app.middleware("http")(security_headers)
     app.middleware("http")(log_requests)
 
     app.add_exception_handler(ProvenaError, handle_provena_error)

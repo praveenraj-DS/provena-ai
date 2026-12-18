@@ -137,12 +137,16 @@ class ChatService:
     async def answer(self, message: str, source_ids: list[str] | None = None) -> ChatResponse:
         reply = smalltalk_reply(message)
         if reply:
+            log.info("chat intent=smalltalk")
             return ChatResponse(answer=reply, found=False, intent="smalltalk")
         intent = detect_intent(message)
         hits = await self.vectors.search(message, top_k=self.top_k, source_ids=source_ids)
         relevant = [h for h in hits if h.score >= self.min_score]
+        top = max((h.score for h in hits), default=0.0)
         if not relevant:
             # Nothing related in the sources: no LLM call (CHAT-5).
+            log.info("chat intent=%s found=false llm=no top_score=%.2f filtered=%s",
+                     intent, top, source_ids is not None)
             return ChatResponse(answer=NOT_FOUND_ANSWER, found=False, intent=intent)
 
         messages = build_messages(message, relevant, self.business_name)
@@ -157,5 +161,9 @@ class ChatService:
             if not response.found:
                 response.answer = response.answer or NOT_FOUND_ANSWER
             response.intent = intent
+            # Never the message text: visitors may type personal details.
+            log.info("chat intent=%s found=%s citations=%d chunks=%d top_score=%.2f attempts=%d",
+                     intent, str(response.found).lower(), len(response.citations),
+                     len(relevant), top, attempt)
             return response
         raise ValidationFailed(attempts=self.max_attempts)

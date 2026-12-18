@@ -9,10 +9,15 @@ show later, so each loader keeps the most precise position its format has:
     Web   line number in the cleaned page text
 """
 
+import asyncio
 import csv
 import io
+import ipaddress
 import re
+import socket
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
@@ -26,6 +31,10 @@ from app.core.errors import IngestionError
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 FETCH_TIMEOUT_SECONDS = 15.0
 USER_AGENT = "ProvenaBot/0.1 (+document ingestion)"
+MAX_REDIRECTS = 5
+_REDIRECT_CODES = {301, 302, 303, 307, 308}
+
+Resolver = Callable[[str], Awaitable[list[str]]]
 
 _SPACES = re.compile(r"\s+")
 
@@ -139,32 +148,79 @@ def html_to_lines(html: str) -> tuple[str | None, list[Line]]:
     return title or None, lines
 
 
+async def resolve_host(host: str) -> list[str]:
+    """All IP addresses a host name points to."""
+    infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    return sorted({info[4][0] for info in infos})
+
+
+async def check_public_url(url: str, resolve: Resolver = resolve_host) -> None:
+    """Refuse URLs the server must never fetch for a user (SSRF protection).
+
+    Only http(s) on hosts whose every address is public internet: no
+    localhost, private networks (10.x, 192.168.x...), link-local cloud
+    metadata (169.254.169.254) or other reserved ranges.
+    """
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise IngestionError("Only http and https web addresses are allowed.", url=url)
+    host = parts.hostname
+    try:
+        addresses = [host] if _is_ip(host) else await resolve(host)
+    except OSError as exc:
+        raise IngestionError("The web address could not be found.", url=url) from exc
+    for addr in addresses:
+        ip = ipaddress.ip_address(addr.split("%")[0])
+        if not ip.is_global or ip.is_multicast:
+            raise IngestionError("That address is on a private network and cannot be fetched.",
+                                 url=url)
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
 async def fetch_url(
-    url: str, *, transport: httpx.AsyncBaseTransport | None = None
+    url: str, *, transport: httpx.AsyncBaseTransport | None = None,
+    resolve: Resolver = resolve_host,
 ) -> tuple[str | None, list[Line]]:
     """Download one page (no crawling) and return its title and lines.
 
-    `transport` is for tests (httpx.MockTransport); production leaves it None.
+    Redirects are followed by hand (up to MAX_REDIRECTS) so every hop is
+    checked by check_public_url, not just the first address.
+    `transport` and `resolve` are for tests; production leaves them as is.
     """
     try:
         async with httpx.AsyncClient(
-            follow_redirects=True,
+            follow_redirects=False,
             timeout=FETCH_TIMEOUT_SECONDS,
             headers={"User-Agent": USER_AGENT},
             transport=transport,
         ) as client:
-            async with client.stream("GET", url) as resp:
-                if resp.status_code >= 400:
-                    raise IngestionError(f"The page returned HTTP {resp.status_code}.", url=url)
-                ctype = resp.headers.get("content-type", "")
-                if "html" not in ctype and "text/plain" not in ctype:
-                    raise IngestionError("The URL is not a web page.", url=url, content_type=ctype)
-                body = bytearray()
-                async for part in resp.aiter_bytes():
-                    body.extend(part)
-                    if len(body) > MAX_PAGE_BYTES:
-                        raise IngestionError("The page is larger than 5 MB.", url=url)
-                encoding = resp.encoding or "utf-8"
+            for _ in range(MAX_REDIRECTS + 1):
+                await check_public_url(url, resolve)
+                async with client.stream("GET", url) as resp:
+                    if resp.status_code in _REDIRECT_CODES and "location" in resp.headers:
+                        url = urljoin(url, resp.headers["location"])
+                        continue
+                    if resp.status_code >= 400:
+                        raise IngestionError(f"The page returned HTTP {resp.status_code}.", url=url)
+                    ctype = resp.headers.get("content-type", "")
+                    if "html" not in ctype and "text/plain" not in ctype:
+                        raise IngestionError("The URL is not a web page.", url=url, content_type=ctype)
+                    body = bytearray()
+                    async for part in resp.aiter_bytes():
+                        body.extend(part)
+                        if len(body) > MAX_PAGE_BYTES:
+                            raise IngestionError("The page is larger than 5 MB.", url=url)
+                    encoding = resp.encoding or "utf-8"
+                    break
+            else:
+                raise IngestionError("The page redirects too many times.", url=url)
     except httpx.HTTPError as exc:
         raise IngestionError("The page could not be fetched.", url=url) from exc
 

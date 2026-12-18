@@ -50,6 +50,36 @@ header `X-Admin-Key: <ADMIN_API_KEY>`. `GET /health` shows whether MongoDB is re
 Optional: `data-color="#0f766e"`, `data-api="https://api.example.com"`. Add your website's origin
 to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 
+### Settings (`.env`)
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ADMIN_API_KEY` | (required) | Console sign-in and admin API key |
+| `BUSINESS_NAME` | our company | Name the assistant speaks for |
+| `RETRIEVAL_MIN_SCORE` | 0.15 | Passages below this match score are ignored |
+| `CORS_ORIGINS` | `[]` | Websites allowed to use the widget, e.g. `["https://www.example.com"]` |
+| `RATE_LIMIT_PER_MINUTE` | 20 | Chat + lead requests per visitor IP per minute (the owner's console is exempt) |
+| `ADMIN_FAILS_PER_MINUTE` | 10 | Wrong admin keys per IP before a one-minute lockout |
+| `TRUST_PROXY` | false | Read the visitor IP from `X-Forwarded-For`; only behind a reverse proxy |
+
+### Security
+
+- Admin routes need `X-Admin-Key`, compared in constant time; wrong keys are rate-limited.
+- Public routes (`POST /api/v1/chat`, `POST /api/v1/leads`) are rate-limited per IP and answer `429`
+  with `Retry-After` when exceeded. `POST /leads` never echoes stored data.
+- Answers come only from your sources; the model's citations are checked against what was retrieved.
+- Adding a URL only fetches public internet addresses: `localhost`, private networks and cloud
+  metadata addresses are refused, including through redirects.
+- The console is served with a strict Content-Security-Policy and cannot be framed.
+- Logs record method, path, status and duration per request, and intent/found/score per chat
+  answer, never message text or keys.
+- Limits are kept in memory: run one server process, or move them to Redis before scaling out.
+
+### Web pages you can add
+
+One public page per URL (no crawling, no login, no JavaScript rendering), up to 5 MB and 15 s.
+For PDF or Word links, download the file and upload it instead.
+
 ### Working on the UI
 
 Run the API on port 8000, then `cd frontend && npm run dev` and open http://localhost:5173. Vite

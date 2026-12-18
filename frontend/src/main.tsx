@@ -24,7 +24,7 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <App />
-        <Toaster position="bottom-right" richColors />
+        <Toaster position="top-center" richColors />
       </TooltipProvider>
     </QueryClientProvider>
   </StrictMode>,

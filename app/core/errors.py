@@ -109,3 +109,11 @@ class DependencyUnavailable(ProvenaError):
     status_code = 503  # Service Unavailable: the client can retry
     code = "dependency_unavailable"
     default_message = "A required service is not reachable. Please retry."
+
+
+class RateLimited(ProvenaError):
+    """Too many requests from one client; details carry retry_after seconds."""
+
+    status_code = 429  # Too Many Requests
+    code = "rate_limited"
+    default_message = "Too many requests. Please wait a moment and try again."

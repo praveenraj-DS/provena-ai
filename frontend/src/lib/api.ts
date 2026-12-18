@@ -133,7 +133,7 @@ export const api = {
   chat: (message: string, sourceIds?: string[]) =>
     request<ChatResponse>('/api/v1/chat', {
       method: 'POST',
-      admin: false,
+      // Sends the admin key so the owner's own testing isn't rate-limited.
       body: JSON.stringify(sourceIds ? { message, source_ids: sourceIds } : { message }),
     }),
 
