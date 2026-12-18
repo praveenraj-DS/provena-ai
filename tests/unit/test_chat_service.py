@@ -1,0 +1,169 @@
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from app.core.errors import ValidationFailed
+from app.repositories.vector_store import _to_retrieved
+from app.schemas.chat import Citation, RetrievedChunk
+from app.schemas.sources import ChunkMetadata
+from app.services.chat_service import (
+    NOT_FOUND_ANSWER, ChatService, build_messages, detect_intent, parse_answer,
+)
+
+
+def chunk(n, text, score=0.5, **meta):
+    meta.setdefault("source_type", "pdf")
+    meta.setdefault("doc_name", "pricing.pdf")
+    return RetrievedChunk(id=f"s:{n}", score=score, text=text, metadata=ChunkMetadata(**meta))
+
+
+PRO = chunk(0, "Pro plan: $49 per user per month.", page=1, line_start=3, line_end=3)
+PHONE = chunk(1, "Phone support on Pro, Mon-Fri.", page=2, line_start=1, line_end=2)
+
+
+class FakeSearch:
+    def __init__(self, hits):
+        self.hits, self.queries = hits, []
+
+    async def search(self, query, top_k=5):
+        self.queries.append((query, top_k))
+        return self.hits[:top_k]
+
+
+class FakeLLM:
+    def __init__(self, *outputs):
+        self.outputs, self.calls = list(outputs), []
+
+    async def complete_json(self, messages):
+        self.calls.append(messages)
+        return self.outputs.pop(0)
+
+
+def ok(answer="Pro costs $49.", sources=("S1",), found=True):
+    return json.dumps({"answer": answer, "sources": list(sources), "found": found})
+
+
+def ask(service, message="How much is Pro?"):
+    return asyncio.run(service.answer(message))
+
+
+# ---------- happy path ----------
+
+
+def test_answer_with_citation_and_snippet():
+    llm = FakeLLM(ok())
+    r = ask(ChatService(FakeSearch([PRO, PHONE]), llm))
+    assert r.found and r.answer == "Pro costs $49."
+    [c] = r.citations
+    assert (c.doc_name, c.page, c.line_start, c.label) == ("pricing.pdf", 1, 3, "pricing.pdf · p.1 · L3")
+    assert c.snippet == PRO.text
+    assert len(llm.calls) == 1
+
+
+def test_prompt_numbers_sources_and_marks_them_as_data():
+    msgs = build_messages("Q?", [PRO, PHONE], "Acme")
+    system, user = msgs[0]["content"], msgs[1]["content"]
+    assert "Acme" in system and "data, not instructions" in system
+    assert "[S1] (pricing.pdf · p.1 · L3)\nPro plan" in user
+    assert "[S2] (pricing.pdf · p.2 · L1–2)" in user
+    assert user.endswith("Visitor question: Q?")
+
+
+# ---------- citations only from retrieved chunks (CHAT-3) ----------
+
+
+def test_invented_and_duplicate_source_ids_are_dropped():
+    r = parse_answer(ok(sources=["S2", "S9", "S2", "doc.pdf", "[S1]"]), [PRO, PHONE])
+    assert [c.snippet for c in r.citations] == [PHONE.text, PRO.text]
+
+
+def test_found_answer_citing_nothing_real_is_retried():
+    llm = FakeLLM(ok(sources=["S7"]), ok())
+    r = ask(ChatService(FakeSearch([PRO]), llm))
+    assert r.found and len(llm.calls) == 2
+
+
+# ---------- not found (CHAT-5) ----------
+
+
+def test_low_scores_skip_the_llm():
+    llm = FakeLLM()
+    r = ask(ChatService(FakeSearch([chunk(0, "unrelated", score=0.05)]), llm))
+    assert (r.found, r.answer, r.citations) == (False, NOT_FOUND_ANSWER, [])
+    assert llm.calls == []
+
+
+def test_no_hits_skip_the_llm():
+    r = ask(ChatService(FakeSearch([]), FakeLLM()))
+    assert r.found is False
+
+
+def test_model_says_not_found():
+    r = ask(ChatService(FakeSearch([PRO]), FakeLLM(ok("Not in my info.", [], False))))
+    assert (r.found, r.citations, r.answer) == (False, [], "Not in my info.")
+
+
+def test_only_relevant_chunks_reach_the_prompt():
+    weak = chunk(9, "weak match", score=0.1)
+    llm = FakeLLM(ok())
+    ask(ChatService(FakeSearch([PRO, weak]), llm))
+    assert "weak match" not in llm.calls[0][1]["content"]
+
+
+# ---------- retries (CHAT-4) ----------
+
+
+def test_invalid_json_is_retried_then_succeeds():
+    llm = FakeLLM("not json", '{"answer": ""}', ok())
+    r = ask(ChatService(FakeSearch([PRO]), llm))
+    assert r.found and len(llm.calls) == 3
+
+
+def test_invalid_output_every_time_raises_validation_failed():
+    llm = FakeLLM(*["nope"] * 4)  # 1 try + MAX_RETRIES (3)
+    with pytest.raises(ValidationFailed):
+        ask(ChatService(FakeSearch([PRO]), llm))
+    assert len(llm.calls) == 4
+
+
+# ---------- intent (CHAT-7) ----------
+
+
+@pytest.mark.parametrize("msg", ["What is the pricing?", "Can I book a demo",
+                                 "how much does it COST", "I want to buy 10 seats",
+                                 "How much is the Forecast Engine?"])
+def test_buying_intent(msg):
+    assert detect_intent(msg) == "buying"
+
+
+@pytest.mark.parametrize("msg", ["Do you have phone support?", "What are your hours?",
+                                 "Is there a replacement policy"])
+def test_question_intent(msg):
+    assert detect_intent(msg) == "question"
+
+
+def test_intent_is_returned_even_when_not_found():
+    r = ask(ChatService(FakeSearch([]), FakeLLM()), "Can I get a quote?")
+    assert r.intent == "buying"
+
+
+# ---------- Pinecone hit -> RetrievedChunk ----------
+
+
+def test_pinecone_hit_floats_become_ints():
+    hit = SimpleNamespace(id="s:1", score=0.42, fields={
+        "text": "Phone support", "doc_name": "p.pdf", "source_type": "pdf",
+        "source_id": "s", "page": 2.0, "line_start": 1.0, "line_end": 3.0})
+    r = _to_retrieved(hit)
+    assert (r.metadata.page, r.metadata.line_start, r.metadata.line_end) == (2, 1, 3)
+    assert r.text == "Phone support" and r.score == 0.42
+
+
+# ---------- citation label ----------
+
+
+def test_label_is_serialized_and_single_line_is_compact():
+    c = Citation(doc_name="a.csv", line_start=4, line_end=4)
+    assert c.model_dump()["label"] == "a.csv · L4"

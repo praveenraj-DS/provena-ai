@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     # App
     app_name: str = "Provena AI"
     app_env: str = "development"
+    # The business the bot speaks for (shown to the model in its instructions).
+    business_name: str = "our company"
     # Origins allowed to call the API from a browser (the UI).
     # In .env: CORS_ORIGINS=["http://localhost:5500","http://127.0.0.1:5500"]
     cors_origins: list[str] = ["http://localhost:5500", "http://127.0.0.1:5500"]
@@ -30,6 +32,12 @@ class Settings(BaseSettings):
     pinecone_cloud: str = "aws"
     pinecone_region: str = "us-east-1"
     pinecone_embed_model: str = "llama-text-embed-v2"
+
+    # Retrieval for chat
+    retrieval_top_k: int = 5
+    # Chunks scoring below this cosine similarity are treated as unrelated;
+    # if none pass, the bot answers "not found" without calling the LLM.
+    retrieval_min_score: float = 0.25
 
     # Database (MongoDB)
     mongo_uri: str

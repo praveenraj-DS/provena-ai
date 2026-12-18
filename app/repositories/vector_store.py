@@ -13,17 +13,32 @@ from pinecone.exceptions import PineconeException
 
 from app.clients.pinecone import TEXT_FIELD
 from app.core.errors import RetrievalError
-from app.schemas.sources import Chunk
+from app.schemas.chat import RetrievedChunk
+from app.schemas.sources import Chunk, ChunkMetadata
 
 NAMESPACE = "default"
 UPSERT_BATCH = 96    # Pinecone's limit per upsert_records call (integrated embedding)
 DELETE_BATCH = 1000  # Pinecone's limit per delete call
 
 
+_META_FIELDS = list(ChunkMetadata.model_fields)
+_INT_FIELDS = {"page", "line_start", "line_end", "row_id"}
+
+
 def to_record(chunk: Chunk) -> dict[str, Any]:
     """Flatten a chunk into a Pinecone record. Pinecone rejects null metadata."""
     meta = {k: v for k, v in chunk.metadata.model_dump().items() if v is not None}
     return {"_id": chunk.id, TEXT_FIELD: chunk.text, **meta}
+
+
+def _to_retrieved(hit: Any) -> RetrievedChunk:
+    fields = dict(hit.fields or {})
+    text = fields.pop(TEXT_FIELD, "")
+    # Pinecone returns every number as a float (page 2 -> 2.0).
+    for key in _INT_FIELDS & fields.keys():
+        fields[key] = int(fields[key])
+    return RetrievedChunk(id=hit.id, score=hit.score, text=text,
+                          metadata=ChunkMetadata(**fields))
 
 
 class VectorStore:
@@ -47,6 +62,19 @@ class VectorStore:
                 index.upsert_records(namespace=NAMESPACE, records=records[i:i + UPSERT_BATCH])
 
         await self._run(work)
+
+    async def search(self, query: str, top_k: int = 5) -> list[RetrievedChunk]:
+        """The chunks most similar to the query, best first."""
+
+        def work():
+            return self._index_factory().search(
+                namespace=NAMESPACE,
+                query={"top_k": top_k, "inputs": {TEXT_FIELD: query}},
+                fields=[TEXT_FIELD, *_META_FIELDS],
+            )
+
+        res = await self._run(work)
+        return [_to_retrieved(hit) for hit in res.result.hits]
 
     async def delete_source(self, source_id: str) -> int:
         """Delete every chunk of a source (ids start with '<source_id>:')."""

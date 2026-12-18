@@ -1,4 +1,10 @@
-from pydantic import BaseModel, Field, model_validator
+from typing import Literal
+
+from pydantic import BaseModel, Field, computed_field, model_validator
+
+from app.schemas.sources import ChunkMetadata
+
+Intent = Literal["question", "buying"]
 
 
 class Citation(BaseModel):
@@ -7,7 +13,10 @@ class Citation(BaseModel):
     line_start: int | None = None
     line_end: int | None = None
     url: str | None = None
+    # The exact chunk text the answer used, so the UI can show it on click.
+    snippet: str | None = None
 
+    @computed_field
     @property
     def label(self) -> str:
         if self.url:
@@ -15,7 +24,8 @@ class Citation(BaseModel):
         parts = [self.doc_name]
         if self.page is not None:
             parts.append(f"p.{self.page}")
-        if self.line_start is not None and self.line_end is not None:
+        if (self.line_start is not None and self.line_end is not None
+                and self.line_end != self.line_start):
             parts.append(f"L{self.line_start}–{self.line_end}")
         elif self.line_start is not None:
             parts.append(f"L{self.line_start}")
@@ -36,3 +46,28 @@ class ChatAnswer(BaseModel):
         if self.found and not self.citations:
             raise ValueError("an answer marked found must include at least one citation")
         return self
+
+
+class ChatResponse(ChatAnswer):
+    """What POST /chat returns: the answer plus a hint for the lead form."""
+
+    intent: Intent = "question"
+
+
+class RetrievedChunk(BaseModel):
+    """A chunk returned by vector search, with its similarity score."""
+
+    id: str
+    score: float
+    text: str
+    metadata: ChunkMetadata
+
+
+class LLMAnswer(BaseModel):
+    """The JSON the model must return. Sources are ids like "S1" that point to
+    the retrieved chunks; the service turns them into citations itself, so
+    the model can never cite a document it was not shown."""
+
+    answer: str = Field(min_length=1)
+    sources: list[str] = Field(default_factory=list)
+    found: bool

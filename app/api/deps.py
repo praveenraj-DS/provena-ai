@@ -13,11 +13,13 @@ from typing import Annotated
 from fastapi import Depends
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app.clients.groq import GroqLLM
 from app.clients.mongo import get_db
 from app.clients.pinecone import get_index
 from app.core.security import require_admin
 from app.repositories.source_repo import SourceRepository
 from app.repositories.vector_store import VectorStore
+from app.services.chat_service import ChatService
 from app.services.ingestion.pipeline import IngestionService
 
 # Add to a route's `dependencies=[...]` to make it admin-only.
@@ -32,3 +34,11 @@ def get_ingestion_service(db: Database) -> IngestionService:
 
 
 Ingestion = Annotated[IngestionService, Depends(get_ingestion_service)]
+
+
+def get_chat_service() -> ChatService:
+    # No database needed: chat reads Pinecone and calls Groq only.
+    return ChatService(VectorStore(get_index), GroqLLM())
+
+
+Chat = Annotated[ChatService, Depends(get_chat_service)]

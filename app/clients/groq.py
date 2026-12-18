@@ -1,0 +1,48 @@
+"""Groq chat client.
+
+GroqLLM.complete_json sends messages and returns the model's raw JSON text.
+The SDK retries rate limits and 5xx errors itself (MAX_RETRIES); anything
+still failing becomes LLMError (HTTP 503).
+"""
+
+from functools import lru_cache
+
+import groq
+
+from app.core.config import get_settings
+from app.core.errors import LLMError
+
+
+@lru_cache
+def get_groq() -> groq.AsyncGroq:
+    s = get_settings()
+    return groq.AsyncGroq(
+        api_key=s.groq_api_key.get_secret_value(),
+        timeout=s.request_timeout,
+        max_retries=s.max_retries,
+    )
+
+
+class GroqLLM:
+    def __init__(self, client: groq.AsyncGroq | None = None) -> None:
+        self._client = client
+        s = get_settings()
+        self.model = s.model_name
+        self.temperature = s.temperature
+
+    async def complete_json(self, messages: list[dict[str, str]]) -> str:
+        client = self._client or get_groq()
+        try:
+            resp = await client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=self.temperature,
+                response_format={"type": "json_object"},
+                reasoning_effort="low",     # gpt-oss: short thinking, faster answers
+                include_reasoning=False,
+                max_completion_tokens=800,
+            )
+        except groq.APIError as exc:
+            # Never pass the provider's message on: it can echo request data.
+            raise LLMError(provider="groq", reason=exc.__class__.__name__) from exc
+        return resp.choices[0].message.content or ""
