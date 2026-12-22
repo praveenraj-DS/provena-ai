@@ -73,7 +73,7 @@ export function LeadsScreen() {
                 <Skeleton key={i} className="h-10" />
               ))}
             </div>
-          ) : leads.isError ? (
+          ) : leads.isError && !leads.data ? (
             <p className="text-sm text-destructive">{leads.error.message}</p>
           ) : rows.length === 0 ? (
             <div className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
@@ -95,7 +95,13 @@ export function LeadsScreen() {
               </TableHeader>
               <TableBody>
                 {rows.map((l) => (
-                  <TableRow key={l.id} onClick={() => setSelected(l)} className="cursor-pointer">
+                  <TableRow
+                    key={l.id}
+                    onClick={() => setSelected(l)}
+                    onKeyDown={(e) => e.key === 'Enter' && setSelected(l)}
+                    tabIndex={0}
+                    className="cursor-pointer"
+                  >
                     <TableCell className="font-medium">{l.name}</TableCell>
                     <TableCell className="text-muted-foreground">{l.email}</TableCell>
                     <TableCell className="hidden text-muted-foreground md:table-cell">{l.phone ?? '–'}</TableCell>

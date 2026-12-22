@@ -32,6 +32,24 @@ const TITLE = script?.dataset.title || 'Ask us'
 const COLOR = /^#[0-9a-f]{3,8}$/i.test(script?.dataset.color ?? '') ? script!.dataset.color! : '#171717'
 const LEAD_DONE_KEY = 'provena.leadSent'
 
+// Browsers can refuse storage (private mode, sandboxed frames) by throwing.
+const leadSent = {
+  get: () => {
+    try {
+      return sessionStorage.getItem(LEAD_DONE_KEY) !== null
+    } catch {
+      return false
+    }
+  },
+  set: () => {
+    try {
+      sessionStorage.setItem(LEAD_DONE_KEY, '1')
+    } catch {
+      /* the form may be offered again; nothing else depends on it */
+    }
+  },
+}
+
 // ---------- tiny DOM helper ----------
 
 type Attrs = Record<string, string | boolean | ((e: Event) => void)>
@@ -86,15 +104,16 @@ function formatAnswer(md: string): HTMLElement {
   for (const raw of md.split(/\r?\n/)) {
     const line = raw.trim()
     const bullet = /^[-*•]\s+(.*)$/.exec(line)
-    const numbered = /^\d+[.)]\s+(.*)$/.exec(line)
+    const numbered = /^(\d+)[.)]\s+(.*)$/.exec(line)
     if (bullet || numbered) {
       flushPara()
       const tag = bullet ? 'ul' : 'ol'
       if (!list || list.tagName.toLowerCase() !== tag) {
-        list = h(tag)
+        // Keep the answer's own number: a list resumes after a gap or sub-list.
+        list = h(tag, numbered ? { start: numbered[1] } : {})
         box.append(list)
       }
-      list.append(h('li', {}, ...inline((bullet ?? numbered)![1])))
+      list.append(h('li', {}, ...inline(bullet ? bullet[1] : numbered![2])))
     } else if (!line) {
       flushPara()
       list = null
@@ -125,7 +144,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
     const detail = Array.isArray(data?.detail) ? data.detail[0] : null
     const field = detail?.loc?.[detail.loc.length - 1]
     throw new Error(
-      data?.message ?? (detail ? `${field ? `${field}: ` : ''}${detail.msg}` : 'Something went wrong. Please try again.'),
+      data?.message ?? (detail ? `${field ? `${field}: ` : ''}${detail.msg.replace(/^Value error, /, '')}` : 'Something went wrong. Please try again.'),
     )
   }
   return data as T
@@ -173,6 +192,7 @@ function mount() {
   let lastQuestion = ''
   let busy = false
   let leadForm: HTMLElement | null = null
+  let leadOfferOpen = true // false once the visitor sent the form or said "Not now"
 
   function toggle(open = panel.hidden) {
     panel.hidden = !open
@@ -193,6 +213,12 @@ function mount() {
     return el
   }
 
+  /** Show the newest message, but never push its start out of view. */
+  function reveal(first: HTMLElement) {
+    const top = first.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop
+    log.scrollTop = Math.min(log.scrollHeight - log.clientHeight, top - 8)
+  }
+
   function citations(list: Citation[]): HTMLElement {
     const quote = h('blockquote', { hidden: true })
     let openIdx = -1
@@ -205,8 +231,8 @@ function mount() {
         if (openIdx >= 0) {
           quote.replaceChildren(c.snippet ?? 'No preview available.')
           if (c.url) quote.append(h('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open page'))
+          quote.scrollIntoView({ block: 'nearest' })
         }
-        log.scrollTop = log.scrollHeight
       })
       return chip
     })
@@ -214,7 +240,7 @@ function mount() {
   }
 
   function showLeadForm(reason: string) {
-    if (leadForm || sessionStorage.getItem(LEAD_DONE_KEY)) return
+    if (leadForm || !leadOfferOpen || leadSent.get()) return
     const error = h('p', { class: 'err', hidden: true })
     const submit = h('button', { type: 'submit', class: 'primary' }, 'Send my details')
     const field = (name: string, label: string, type = 'text', required = false) =>
@@ -237,12 +263,17 @@ function mount() {
         'div',
         { class: 'row' },
         submit,
-        h('button', { type: 'button', class: 'ghost', onclick: () => close() }, 'Not now'),
+        h('button', { type: 'button', class: 'ghost', onclick: () => dismiss() }, 'Not now'),
       ),
     )
     const close = () => {
       f.remove()
       leadForm = null
+    }
+    const dismiss = () => {
+      leadOfferOpen = false // asked once is enough
+      close()
+      input.focus()
     }
     f.addEventListener('submit', async (e) => {
       e.preventDefault()
@@ -258,7 +289,8 @@ function mount() {
           interest: value('interest'),
           message: lastQuestion,
         })
-        sessionStorage.setItem(LEAD_DONE_KEY, '1')
+        leadOfferOpen = false
+        leadSent.set()
         close()
         bubble('bot', `Thanks, ${value('name').split(' ')[0]}! Our team will get back to you soon.`)
       } catch (err) {
@@ -268,9 +300,7 @@ function mount() {
       }
     })
     leadForm = f
-    log.append(f)
-    log.scrollTop = log.scrollHeight
-    ;(f.querySelector('input') as HTMLInputElement).focus()
+    log.append(f) // focus stays put: the visitor may be typing the next question
   }
 
   async function ask(question: string) {
@@ -279,7 +309,7 @@ function mount() {
     send.disabled = true
     lastQuestion = question
     input.value = ''
-    bubble('user', question)
+    const asked = bubble('user', question)
     const typing = h('div', { class: 'msg bot typing', 'aria-label': 'Assistant is typing' }, h('span'), h('span'), h('span'))
     log.append(typing)
     log.scrollTop = log.scrollHeight
@@ -288,18 +318,21 @@ function mount() {
       typing.remove()
       const el = h('div', { class: 'msg bot' }, formatAnswer(reply.answer))
       log.append(el)
-      if (reply.intent === 'smalltalk') return
+      if (reply.intent === 'smalltalk') {
+        log.scrollTop = log.scrollHeight
+        return
+      }
       if (!reply.found) el.classList.add('muted')
       if (reply.citations.length) el.append(citations(reply.citations))
       if (reply.intent === 'buying') showLeadForm('Want a quote or a call back? Leave your details.')
       else if (!reply.found) showLeadForm('We can answer this personally. Leave your details.')
+      reveal(asked)
     } catch (err) {
       typing.remove()
       bubble('error', (err as Error).message)
     } finally {
       busy = false
       send.disabled = false
-      log.scrollTop = log.scrollHeight
     }
   }
 
@@ -308,7 +341,8 @@ function mount() {
     ask(input.value.trim())
   })
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // isComposing: Enter is choosing a word in a Japanese, Chinese... keyboard.
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault()
       ask(input.value.trim())
     }

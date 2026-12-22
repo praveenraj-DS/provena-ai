@@ -1,7 +1,9 @@
+import json
 from functools import lru_cache
+from typing import Annotated
 
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -14,8 +16,9 @@ class Settings(BaseSettings):
     business_name: str = "our company"
     # Other websites allowed to call the API from a browser: the sites that
     # embed widget.js. The console is served by this API, so it needs no entry.
-    # In .env: CORS_ORIGINS=["https://www.example.com"]
-    cors_origins: list[str] = []
+    # In .env: CORS_ORIGINS=["https://www.example.com"], or just the addresses
+    # separated by commas.
+    cors_origins: Annotated[list[str], NoDecode] = []
 
     # Security: one admin key protects source and lead admin routes.
     admin_api_key: SecretStr
@@ -62,6 +65,14 @@ class Settings(BaseSettings):
     # Database (MongoDB)
     mongo_uri: str
     mongo_db: str = "provena"
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_origins(cls, v):
+        if isinstance(v, str):
+            v = json.loads(v) if v.strip().startswith("[") else v.split(",")
+        # Browsers send origins without a trailing slash; one here never matches.
+        return [o.strip().rstrip("/") for o in v if o.strip()]
 
 
 @lru_cache

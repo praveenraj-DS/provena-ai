@@ -144,3 +144,30 @@ def test_prepared_image_is_pure_black_and_white():
 
 def test_upscaling_uses_whole_number_factors():
     assert ocr.prepare(Image.new("RGB", (900, 260), "white")).size == (1800, 520)
+
+
+def test_huge_images_are_refused_but_big_photos_are_halved(monkeypatch):
+    monkeypatch.setattr(ocr, "MAX_PIXELS", 100_000)
+    with pytest.raises(ocr.OcrError, match="too large"):
+        ocr.open_image(png((400, 300)))
+    buf = io.BytesIO()
+    Image.new("RGB", (400, 300), "white").save(buf, "JPEG")
+    assert ocr.open_image(buf.getvalue()).size == (200, 150)
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
+def test_transparent_areas_become_white(mode):
+    img = Image.new("RGBA", (1000, 10), (0, 0, 0, 0))
+    img.paste((0, 0, 0, 255), (0, 0, 300, 10))
+    out = ocr.prepare(img.convert(mode))
+    assert out.getpixel((10, 5)) == 0 and out.getpixel((900, 5)) == 255
+
+
+def test_tesseract_failure_is_not_reported_as_a_timeout(monkeypatch):
+    import pytesseract
+
+    def fail(*a, **k):
+        raise pytesseract.TesseractError(1, "bad")
+    monkeypatch.setattr(pytesseract, "image_to_string", fail)
+    with pytest.raises(ocr.OcrError, match="could not be read"):
+        ocr.read_text(Image.new("L", (10, 10)))

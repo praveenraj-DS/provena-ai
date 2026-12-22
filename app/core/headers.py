@@ -27,10 +27,19 @@ CONSOLE_CSP = "; ".join([
 ])
 
 
+# FastAPI's API docs load their page from a CDN, which the console's policy
+# blocks. They are switched off in production (see app/main.py).
+DOCS_PATHS = {"/docs", "/redoc"}
+
+
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
     for name, value in COMMON.items():
         response.headers.setdefault(name, value)
-    if response.headers.get("content-type", "").startswith("text/html"):
+    path = request.url.path
+    if path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    if (response.headers.get("content-type", "").startswith("text/html")
+            and path not in DOCS_PATHS):
         response.headers.setdefault("Content-Security-Policy", CONSOLE_CSP)
     return response

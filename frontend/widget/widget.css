@@ -48,8 +48,8 @@ header span { font-size: 12px; opacity: .75; }
 .msg.bot p { background: #fff; border: 1px solid var(--pv-border); border-bottom-left-radius: 4px; }
 .msg.bot.muted p, .msg.bot.muted li { color: #525252; }
 .answer { padding: 9px 12px; background: #fff; border: 1px solid var(--pv-border); border-radius: 14px; border-bottom-left-radius: 4px; }
-.answer p { padding: 0; border: 0; border-radius: 0; background: none; }
-.answer p + p, .answer p + ul, .answer p + ol, .answer ul + p, .answer ol + p { margin-top: 8px; }
+.msg .answer p { padding: 0; border: 0; border-radius: 0; background: none; }
+.msg .answer :is(p, ul, ol) + p, .answer p + :is(ul, ol) { margin-top: 8px; }
 .answer ul, .answer ol { margin: 6px 0 0; padding-left: 18px; }
 .answer li { margin: 3px 0; padding-left: 2px; }
 .answer li::marker { color: #a3a3a3; }
@@ -87,9 +87,11 @@ blockquote a { display: block; margin-top: 4px; color: inherit; }
 
 .composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px; border-top: 1px solid var(--pv-border); background: #fff; }
 .composer textarea {
-  flex: 1; resize: none; font: inherit; max-height: 96px;
+  flex: 1; min-width: 0; resize: none; font: inherit; max-height: 96px; field-sizing: content;
   padding: 8px 10px; border: 1px solid var(--pv-border); border-radius: 10px;
 }
 .send { border: 0; width: 36px; height: 36px; border-radius: 10px; background: var(--pv-accent); color: #fff; display: grid; place-items: center; }
 .send svg { width: 16px; height: 16px; }
+/* iPhones zoom the whole page when a smaller field gets focus. */
+@media (max-width: 480px) { .composer textarea, .lead input { font-size: 16px; } }
 footer { text-align: center; font-size: 11px; color: #a3a3a3; padding: 0 0 8px; background: #fff; }

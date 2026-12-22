@@ -38,8 +38,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
           <div className="space-y-1">
             <CardTitle className="text-lg">Sign in to your console</CardTitle>
             <CardDescription>
-              Enter the admin key from your server's <code className="text-xs">.env</code> file
-              (<code className="text-xs">ADMIN_API_KEY</code>).
+              Enter your server's <code className="text-xs">ADMIN_API_KEY</code>, from its settings (Render:
+              Environment tab; locally: the <code className="text-xs">.env</code> file).
             </CardDescription>
           </div>
         </CardHeader>

@@ -61,3 +61,10 @@ def test_unbreakable_word_is_hard_cut():
 
 def test_no_lines_gives_no_chunks():
     assert chunk([]) == []
+
+
+def test_very_long_csv_row_is_split_and_keeps_its_row():
+    long = Line("description: " + "word " * 1000, 2, row_id=1)
+    chunks = chunk_lines([long], source_id="s", doc_name="a.csv", source_type="csv")
+    assert len(chunks) > 1 and all(len(c.text) <= 2000 for c in chunks)
+    assert {c.metadata.row_id for c in chunks} == {1}

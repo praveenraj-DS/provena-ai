@@ -30,22 +30,26 @@ NOT_FOUND_ANSWER = (
 # Small talk: the whole message is a greeting, thanks, goodbye or a question
 # about the assistant itself. Answered with a fixed friendly reply: no search,
 # no LLM call, and no "couldn't find that" / lead form for a simple "Hello".
+_HI = r"(hi+|hello+|hey+|hiya|yo|namaste|greetings|good (morning|afternoon|evening|day))"
 _GREETING = re.compile(
-    r"^(hi+|hello+|hey+|hiya|yo|namaste|greetings|good (morning|afternoon|evening|day))"
-    r"( there| team| all| everyone)?$")
+    rf"^{_HI}( there| team| all| everyone)?( good (morning|afternoon|evening|day))?$")
+_HOW_ARE_YOU = re.compile(
+    rf"^({_HI}( there)? )?(how are you( doing)?( today)?|how's it going|how do you do)$")
 _THANKS = re.compile(r"^(thanks?( you)?( so much| a lot| very much)?|thank u|thx|ty|cheers|great|ok(ay)?( thanks?)?|cool|nice|perfect|got it)$")
-_BYE = re.compile(r"^(bye+|goodbye|see you|see ya|good night|take care)$")
+_BYE = re.compile(r"^((ok(ay)?|thanks?( you)?) )?(bye+|goodbye|see you|see ya|good night|take care)$")
 _ABOUT = re.compile(
-    r"^(who are you|what are you|what can you do|what do you do|how can you help( me)?|"
+    r"^(who are you|what are you|what( i|')s your name|what can you do|what do you do|how can you help( me)?|"
     r"help|what can i ask( you)?|how does this work|are you (a )?(bot|human|ai))$")
 
 
 def smalltalk_reply(message: str) -> str | None:
     """A friendly reply when the message is only small talk, else None."""
-    text = re.sub(r"[^\w\s']", " ", message.lower())
+    text = re.sub(r"[^\w\s']", " ", message.lower().replace("’", "'"))
     text = re.sub(r"\s+", " ", text).strip()
     if _GREETING.match(text):
         return "Hi! How can I help you today?"
+    if _HOW_ARE_YOU.match(text):
+        return "I'm doing well, thanks for asking! How can I help you today?"
     if _THANKS.match(text):
         return "You're welcome! Anything else I can help with?"
     if _BYE.match(text):
@@ -108,6 +112,10 @@ def _to_citation(chunk: RetrievedChunk) -> Citation:
                     line_end=m.line_end, url=m.url, snippet=chunk.text)
 
 
+# The ids are for us; visitors see citations, not "[S1]" or "【S1, S2】".
+_ID_MARKS = re.compile(r"\s*[\[【]\s*S\d+(?:\s*[,;–-]\s*S?\d+)*\s*[\]】]", re.IGNORECASE)
+
+
 def parse_answer(raw: str, chunks: list[RetrievedChunk]) -> ChatResponse:
     """Validate the model's JSON and turn source ids into citations.
 
@@ -118,18 +126,20 @@ def parse_answer(raw: str, chunks: list[RetrievedChunk]) -> ChatResponse:
     citations: list[Citation] = []
     seen: set[int] = set()
     for sid in parsed.sources:
-        match = re.fullmatch(r"\s*\[?S(\d+)\]?\s*", sid, re.IGNORECASE)
-        if not match:
-            continue
-        n = int(match.group(1))
-        if 1 <= n <= len(chunks) and n not in seen:  # drop invented ids
-            seen.add(n)
-            citations.append(_to_citation(chunks[n - 1]))
+        # Usually "S1", sometimes "[S1]" or "S1, S2" in one string.
+        for found_id in re.findall(r"\bS(\d+)\b", sid, re.IGNORECASE):
+            n = int(found_id)
+            if 1 <= n <= len(chunks) and n not in seen:  # drop invented ids
+                seen.add(n)
+                citations.append(_to_citation(chunks[n - 1]))
+    answer = _ID_MARKS.sub("", parsed.answer).strip()
     if not parsed.found:
-        return ChatResponse(answer=parsed.answer, citations=[], found=False)
+        return ChatResponse(answer=answer or NOT_FOUND_ANSWER, citations=[], found=False)
+    if not answer:
+        raise ValueError("answer marked found is empty")
     if not citations:
         raise ValueError("answer marked found but cites no retrieved source")
-    return ChatResponse(answer=parsed.answer, citations=citations, found=True)
+    return ChatResponse(answer=answer, citations=citations, found=True)
 
 
 class ChatService:
@@ -170,8 +180,6 @@ class ChatService:
                 log.warning("invalid model output (attempt %d/%d): %s",
                             attempt, self.max_attempts, exc.__class__.__name__)
                 continue
-            if not response.found:
-                response.answer = response.answer or NOT_FOUND_ANSWER
             response.intent = intent
             # Never the message text: visitors may type personal details.
             log.info("chat intent=%s found=%s citations=%d chunks=%d top_score=%.2f attempts=%d",

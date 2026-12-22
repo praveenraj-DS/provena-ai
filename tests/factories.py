@@ -81,10 +81,13 @@ class FakeSourceRepo:
 
     async def set_status(self, source_id: str, status: SourceStatus, *,
                          chunk_count: int = 0, error: str | None = None,
-                         notice: str | None = None) -> None:
-        s = self.items[source_id]
+                         notice: str | None = None) -> bool:
+        s = self.items.get(source_id)
+        if s is None:
+            return False
         self.items[source_id] = s.model_copy(update={
             "status": status, "chunk_count": chunk_count, "error": error, "notice": notice})
+        return True
 
     async def delete(self, source_id: str) -> None:
         self.items.pop(source_id, None)

@@ -1,6 +1,8 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic import (
+    BaseModel, Field, StringConstraints, computed_field, field_validator, model_validator,
+)
 
 from app.schemas.sources import ChunkMetadata
 
@@ -34,7 +36,8 @@ class Citation(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=2000)
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
+                                              max_length=2000)]
     # Only search these sources. Omitted means all sources.
     source_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
 
@@ -71,6 +74,11 @@ class LLMAnswer(BaseModel):
     the retrieved chunks; the service turns them into citations itself, so
     the model can never cite a document it was not shown."""
 
-    answer: str = Field(min_length=1)
+    answer: str = ""  # may be empty only when nothing was found
     sources: list[str] = Field(default_factory=list)
     found: bool
+
+    @field_validator("sources", mode="before")
+    @classmethod
+    def one_source_is_a_list(cls, v):
+        return [v] if isinstance(v, str) else v

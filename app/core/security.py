@@ -5,18 +5,16 @@ Routes add it as a dependency (see app/api/deps.py):
     @router.get("/sources", dependencies=[AdminKey])
 """
 
-import hmac
-
 from fastapi import Depends, Header, Request
 
 from app.core.config import Settings, get_settings
 from app.core.errors import RateLimited, Unauthorized
-from app.core.rate_limit import client_ip
+from app.core.rate_limit import client_ip, has_admin_key
 
 
 def require_admin(
     request: Request,
-    x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
+    _key: str | None = Header(default=None, alias="X-Admin-Key"),  # for the API docs
     settings: Settings = Depends(get_settings),
 ) -> None:
     """Raise Unauthorized unless the X-Admin-Key header matches ADMIN_API_KEY.
@@ -29,9 +27,6 @@ def require_admin(
     wait = fails.retry_after(ip)
     if wait:
         raise RateLimited("Too many wrong admin keys. Please wait a minute.", retry_after=wait)
-    expected = settings.admin_api_key.get_secret_value()
-    # compare_digest takes the same time whatever the input, so the key
-    # cannot be guessed character by character from response times.
-    if not x_admin_key or not hmac.compare_digest(x_admin_key.encode(), expected.encode()):
+    if not has_admin_key(request, settings):
         fails.record(ip)
         raise Unauthorized()

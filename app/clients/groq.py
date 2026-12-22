@@ -23,6 +23,13 @@ def get_groq() -> groq.AsyncGroq:
     )
 
 
+def _is_invalid_json(exc: groq.BadRequestError) -> bool:
+    """Groq answers 400 when the model's output is not valid JSON."""
+    body = exc.body if isinstance(exc.body, dict) else {}
+    error = body.get("error", body)
+    return isinstance(error, dict) and error.get("code") == "json_validate_failed"
+
+
 class GroqLLM:
     def __init__(self, client: groq.AsyncGroq | None = None) -> None:
         self._client = client
@@ -40,8 +47,12 @@ class GroqLLM:
                 response_format={"type": "json_object"},
                 reasoning_effort="low",     # gpt-oss: short thinking, faster answers
                 include_reasoning=False,
-                max_completion_tokens=1200,  # room for bulleted answers
+                max_completion_tokens=2000,  # room for long answers in any language
             )
+        except groq.BadRequestError as exc:
+            if _is_invalid_json(exc):
+                return ""  # the model wrote broken JSON: the caller tries again
+            raise LLMError(provider="groq", reason=exc.__class__.__name__) from exc
         except groq.APIError as exc:
             # Never pass the provider's message on: it can echo request data.
             raise LLMError(provider="groq", reason=exc.__class__.__name__) from exc

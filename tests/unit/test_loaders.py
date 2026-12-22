@@ -89,7 +89,71 @@ def test_html_keeps_readable_text_only():
     title, lines = html_to_lines(HTML)
     assert title == "Acme Pricing"
     assert [(ln.number, ln.text) for ln in lines] == [(1, "Acme Pricing"), (2, "Plans"),
-                                                     (3, "Pro costs"), (4, "$20.")]
+                                                     (3, "Pro costs $20.")]
+
+
+def web(html):
+    return [ln.text for ln in html_to_lines(html)[1]]
+
+
+def test_html_keeps_sentences_with_links_and_bold_whole():
+    assert web("<p>The plan is <b>$5</b> per\n  <a href='/m'>month</a>.</p><p>Next</p>") == [
+        "The plan is $5 per month.", "Next"]
+
+
+def test_html_line_breaks_tables_and_adjacent_spans():
+    assert web("<p>a<br>b</p>") == ["a", "b"]
+    assert web("<table><tr><td>Pro</td><td>$49</td></tr></table>") == ["Pro | $49"]
+    assert web("<div><span>Pro</span><span>$49</span></div>") == ["Pro $49"]
+    assert web("<pre>one\ntwo</pre>") == ["one", "two"]
+
+
+def test_html_page_wrapped_in_a_form_and_article_header_are_kept():
+    assert web("<form><h1>Hi</h1><p>All text</p><button>Go</button></form>") == ["Hi", "All text"]
+    assert web("<header>Site menu</header><article><header><h1>Refunds</h1></header>"
+               "<p>30 days</p></article>") == ["Refunds", "30 days"]
+
+
+def test_page_encoding_from_its_own_meta_tag():
+    body = '<meta charset="windows-1252"><p>café €5</p>'.encode("cp1252")
+    _, lines = _fetch(lambda req: httpx.Response(200, content=body,
+                                                 headers={"content-type": "text/html"}))
+    assert lines[0].text == "café €5"
+
+
+def test_plain_text_page_is_not_parsed_as_html():
+    _, lines = _fetch(lambda req: httpx.Response(200, text="a < b\n\n<c>",
+                                                 headers={"content-type": "text/plain"}))
+    assert [ln.text for ln in lines] == ["a < b", "<c>"]
+
+
+@pytest.mark.parametrize("url", ["https://" + "a" * 70 + ".com/", "http://[bad/"])
+def test_impossible_addresses_give_a_clear_error(url):
+    with pytest.raises(IngestionError, match="web address"):
+        asyncio.run(fetch_url(url))
+
+
+# ---------- CSV variants ----------
+
+
+@pytest.mark.parametrize("data", [
+    "name;price\nPro;€5\n".encode("cp1252"),          # Excel, European settings
+    "name\tprice\nPro\t€5\n".encode("utf-16"),        # Excel "Unicode Text"
+    "name,price\nPro,€5\n".encode("utf-8-sig"),
+    '\n"name","price"\n"Pro","€5"\n'.encode(),
+])
+def test_csv_separators_and_encodings(data):
+    assert [ln.text for ln in load_csv(data, "a.csv")] == ["name: Pro; price: €5"]
+
+
+def test_csv_repeated_blank_and_missing_headers_keep_their_values():
+    [line] = load_csv(b"tag,tag,\nred,blue,x,y\n", "a.csv")
+    assert line.text == "tag: red; tag (2): blue; column 3: x; column 4: y"
+
+
+def test_csv_oversized_header_is_an_ingestion_error():
+    with pytest.raises(IngestionError, match="malformed"):
+        load_csv(b"a" * 200_000 + b"\n1\n", "a.csv")
 
 
 async def _public(host):

@@ -10,6 +10,7 @@ from app.schemas.chat import Citation, RetrievedChunk
 from app.schemas.sources import ChunkMetadata
 from app.services.chat_service import (
     NOT_FOUND_ANSWER, ChatService, build_messages, detect_intent, parse_answer,
+    smalltalk_reply,
 )
 
 
@@ -273,3 +274,54 @@ def test_citations_can_point_at_a_neighbour():
     search = FakeSearch([doc_chunk(4, "heading", 0.3)], stored=ROADMAP)
     res = run(ChatService(search, FakeLLM(ok(sources=("S3",)))).answer("Explain week 16"))
     assert res.citations[0].snippet == "part 5"
+
+
+# ---------- untidy model output ----------
+
+
+def test_ids_joined_in_one_string_are_all_cited():
+    r = parse_answer(ok(sources=["S1, S2"]), [PRO, PHONE])
+    assert len(r.citations) == 2
+    raw = json.dumps({"answer": "x", "sources": "S2", "found": True})
+    assert parse_answer(raw, [PRO, PHONE]).citations[0].page == 2
+
+
+def test_source_ids_never_show_in_the_answer():
+    r = parse_answer(ok("Pro is $49 [S1]. Phone too【S1, S2】.\n- See [S1-S2]"), [PRO, PHONE])
+    assert r.answer == "Pro is $49. Phone too.\n- See"
+    assert parse_answer(ok("Use Amazon S3 (S3) [beta]."), [PRO]).answer == "Use Amazon S3 (S3) [beta]."
+
+
+def test_empty_not_found_answer_gets_the_standard_text():
+    llm = FakeLLM(ok("", [], False))
+    r = ask(ChatService(FakeSearch([PRO]), llm))
+    assert r.answer == NOT_FOUND_ANSWER and len(llm.calls) == 1
+
+
+def test_groq_invalid_json_error_is_retried_but_others_are_not():
+    import groq
+    import httpx
+
+    from app.clients.groq import GroqLLM
+    from app.core.errors import LLMError
+
+    def client(code):
+        async def create(**kw):
+            resp = httpx.Response(400, request=httpx.Request("POST", "https://x.test"))
+            raise groq.BadRequestError("bad", response=resp, body={"error": {"code": code}})
+        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+
+    assert asyncio.run(GroqLLM(client("json_validate_failed")).complete_json([])) == ""
+    with pytest.raises(LLMError):
+        asyncio.run(GroqLLM(client("model_not_found")).complete_json([]))
+
+
+@pytest.mark.parametrize("text", ["Hi, how are you?", "How are you doing today?", "What’s your name?",
+                                  "Hello, good morning!", "Thanks, bye"])
+def test_more_small_talk(text):
+    assert smalltalk_reply(text)
+
+
+@pytest.mark.parametrize("text", ["How are you different from Acme?", "Hi, what does Pro cost?"])
+def test_questions_are_not_small_talk(text):
+    assert smalltalk_reply(text) is None

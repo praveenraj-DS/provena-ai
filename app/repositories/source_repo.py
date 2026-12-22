@@ -46,8 +46,9 @@ class SourceRepository:
         chunk_count: int = 0,
         error: str | None = None,
         notice: str | None = None,
-    ) -> None:
-        await self._col.update_one(
+    ) -> bool:
+        """False when the source no longer exists (deleted meanwhile)."""
+        res = await self._col.update_one(
             {"_id": source_id},
             {"$set": {
                 "status": status,
@@ -57,6 +58,19 @@ class SourceRepository:
                 "updated_at": datetime.now(timezone.utc),
             }},
         )
+        return res.matched_count > 0
+
+    async def fail_interrupted(self) -> int:
+        """Mark sources left in "processing" by a restart as failed."""
+        res = await self._col.update_many(
+            {"status": "processing"},
+            {"$set": {
+                "status": "failed",
+                "error": "Processing was interrupted by a server restart. Please add it again.",
+                "updated_at": datetime.now(timezone.utc),
+            }},
+        )
+        return res.modified_count
 
     async def delete(self, source_id: str) -> None:
         await self._col.delete_one({"_id": source_id})

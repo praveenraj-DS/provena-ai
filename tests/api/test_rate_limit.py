@@ -106,3 +106,32 @@ def test_client_ip_header_is_configurable():
     req = _request({"X-Real-IP": "5.5.5.5", "True-Client-IP": "8.8.8.8"})
     s = _settings(trust_proxy=True, client_ip_header="x-real-ip")
     assert client_ip(req, s) == "5.5.5.5"
+
+
+def test_chat_does_not_reveal_the_admin_key_to_a_guesser(client, services, admin_headers):
+    for i in range(max(LIMIT, ADMIN_FAILS) + 1):
+        r = chat(client, headers={"X-Admin-Key": f"guess-{i}"})
+    assert r.status_code == 429
+    # The right key must look exactly like a wrong one now.
+    assert chat(client, headers=admin_headers).status_code == 429
+    # And those guesses count towards the admin lockout.
+    assert client.get("/api/v1/admin/ping", headers=admin_headers).status_code == 429
+
+
+def test_ipv6_addresses_in_one_network_count_together():
+    s = _settings(trust_proxy=True)
+    a = client_ip(_request({"True-Client-IP": "2001:db8:1:2::1"}), s)
+    assert a == client_ip(_request({"True-Client-IP": "2001:db8:1:2:ffff::9"}), s)
+    assert a != client_ip(_request({"True-Client-IP": "2001:db8:1:3::1"}), s)
+    assert client_ip(_request({"True-Client-IP": "::ffff:8.8.8.8"}), s) == "8.8.8.8"
+
+
+def test_sliding_window_forgets_old_clients(monkeypatch):
+    monkeypatch.setattr("app.core.rate_limit.MAX_KEYS", 3)
+    now = [0.0]
+    w = SlidingWindow(limit=2, window=60, clock=lambda: now[0])
+    for ip in "abc":
+        w.hit(ip)
+    now[0] = 61
+    w.hit("d")
+    assert list(w._events) == ["d"]

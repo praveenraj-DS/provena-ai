@@ -45,7 +45,7 @@ export function ChatBubble() {
 
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }, [messages, busy])
+  }, [messages, busy, open])
 
   useEffect(() => {
     if (!open) return
@@ -108,7 +108,7 @@ export function ChatBubble() {
               <p className="text-sm font-semibold">Chat with your assistant</p>
               <p className="text-xs text-white/60">Answers only from the sources you pick</p>
             </div>
-            {messages.length > 0 && (
+            {messages.length > 0 && !busy && (
               <button
                 onClick={() => setMessages([])}
                 aria-label="Clear chat"
@@ -172,7 +172,8 @@ export function ChatBubble() {
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
+                  // isComposing: Enter is choosing a word in a Japanese, Chinese... keyboard.
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault()
                     ask(draft)
                   }

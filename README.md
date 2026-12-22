@@ -58,7 +58,7 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 | `BUSINESS_NAME` | our company | Name the assistant speaks for |
 | `RETRIEVAL_MIN_SCORE` | 0.15 | Passages below this match score are ignored |
 | `RETRIEVAL_EXPAND_TOP` / `_BEFORE` / `_AFTER` | 2 / 1 / 3 | For the best matches, also send the model the chunks just before and after them, so a question about a section sees the whole section |
-| `CORS_ORIGINS` | `[]` | Websites allowed to use the widget, e.g. `["https://www.example.com"]` |
+| `CORS_ORIGINS` | `[]` | Websites allowed to use the widget, e.g. `["https://www.example.com"]` or `https://a.com, https://b.com` |
 | `RATE_LIMIT_PER_MINUTE` | 20 | Chat + lead requests per visitor IP per minute (the owner's console is exempt) |
 | `ADMIN_FAILS_PER_MINUTE` | 10 | Wrong admin keys per IP before a one-minute lockout |
 | `TRUST_PROXY` | false | Read the visitor IP from `CLIENT_IP_HEADER`; only behind a reverse proxy |
@@ -69,6 +69,8 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 - Admin routes need `X-Admin-Key`, compared in constant time; wrong keys are rate-limited.
 - Public routes (`POST /api/v1/chat`, `POST /api/v1/leads`) are rate-limited per IP and answer `429`
   with `Retry-After` when exceeded. `POST /leads` never echoes stored data.
+- Request bodies are capped before they are read: 64 KB, or 11 MB for uploads.
+- The API docs (`/docs`) are available locally and switched off when `APP_ENV=production`.
 - Answers come only from your sources; the model's citations are checked against what was retrieved.
 - Adding a URL only fetches public internet addresses: `localhost`, private networks and cloud
   metadata addresses are refused, including through redirects.
@@ -81,6 +83,12 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 
 One public page per URL (no crawling, no login, no JavaScript rendering), up to 5 MB and 15 s.
 For PDF or Word links, download the file and upload it instead.
+
+### Updating a document
+
+Upload a file with the same name (or add the same URL) again. The old copy keeps answering until
+the new one is ready, and stays if the new one fails. Files are processed one at a time. If the
+server restarts while a file is processing, it shows as failed: add it again.
 
 ### Text in pictures (OCR)
 
@@ -120,6 +128,10 @@ locally show up in production too (and the reverse); use a different `PINECONE_I
 The free plan sleeps after ~15 minutes without visitors and takes ~30–60 s to wake; change
 `plan: free` to `plan: starter` in `render.yaml` (or in the dashboard) to keep it always on.
 Keep one instance: rate limits live in memory.
+
+Groq's free plan allows 8,000 tokens a minute for the default model, which is about 2 to 3 document
+questions a minute across all visitors. Beyond that, answers wait several seconds or fail with
+"temporarily unavailable"; a paid Groq plan raises the limit.
 
 ## Layout
 

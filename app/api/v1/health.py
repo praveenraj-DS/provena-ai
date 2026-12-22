@@ -11,6 +11,8 @@ public_router = APIRouter(tags=["health"])
 admin_router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[AdminKey])
 
 
+# HEAD too: uptime monitors use it.
+@public_router.head("/health", include_in_schema=False)
 @public_router.get("/health")
 async def health() -> dict:
     return {

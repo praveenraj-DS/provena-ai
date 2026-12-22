@@ -1,4 +1,5 @@
 import asyncio
+from datetime import timedelta
 
 import pytest
 
@@ -87,7 +88,9 @@ def test_same_name_replaces_old_source_and_chunks(service, repo, vectors):
     old = run(service.create_file_source("pricing.pdf", PDF))
     run(service.process_file(old, PDF))
     new = run(service.create_file_source("pricing.pdf", PDF))
-    assert list(repo.items) == [new.id]
+    assert vectors.ids_for(old.id)  # still answering until the new copy is in
+    run(service.process_file(new, PDF))
+    assert list(repo.items) == [new.id] and vectors.ids_for(new.id)
     assert vectors.ids_for(old.id) == []
 
 
@@ -109,3 +112,31 @@ def test_get_and_delete_missing_raise_not_found(service):
         run(service.get("nope"))
     with pytest.raises(NotFound):
         run(service.delete("nope"))
+
+
+def test_failed_reupload_keeps_the_old_copy(service, repo, vectors):
+    old = run(service.create_file_source("pricing.pdf", PDF))
+    run(service.process_file(old, PDF))
+    for _ in range(2):  # a second bad try does not pile up failed entries
+        bad = run(service.create_file_source("pricing.pdf", b"garbage"))
+        run(service.process_file(bad, b"garbage"))
+    assert {s.status for s in repo.items.values()} == {"ready", "failed"}
+    assert set(repo.items) == {old.id, bad.id} and vectors.ids_for(old.id)
+
+
+def test_deleting_while_processing_leaves_no_chunks(service, repo, vectors):
+    s = run(service.create_file_source("pricing.pdf", PDF))
+    run(service.delete(s.id))  # the background work is still to finish
+    run(service.process_file(s, PDF))
+    assert repo.items == {} and vectors.chunks == {}
+
+
+def test_older_upload_finishing_last_does_not_remove_the_newer(service, repo, vectors):
+    first = run(service.create_file_source("pricing.pdf", PDF))
+    second = run(service.create_file_source("pricing.pdf", PDF))
+    second = second.model_copy(update={"created_at": first.created_at + timedelta(seconds=1)})
+    repo.items[second.id] = second
+    run(service.process_file(second, PDF))
+    run(service.process_file(first, PDF))
+    assert list(repo.items) == [second.id]
+    assert vectors.ids_for(first.id) == [] and vectors.ids_for(second.id)

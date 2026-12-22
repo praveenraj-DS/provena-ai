@@ -1,5 +1,6 @@
 import { AlertCircle, ArrowRight, Check, CheckCircle2, Code2, Copy, FileText, Flame, Loader2, UserPlus, Users } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
 
 import { PageHeader } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
@@ -19,7 +20,9 @@ export function HomeScreen() {
   const leadList = leads.data ?? []
   const weekLeads = leadList.filter((l) => isThisWeek(l.created_at)).length
   const hot = leadList.filter((l) => l.score >= HOT_SCORE).length
-  const loading = sources.isPending || leads.isPending
+  // A failed load must not look like "no sources, no leads".
+  const error = (!sources.data && sources.error) || (!leads.data && leads.error)
+  const loading = sources.isPending || leads.isPending || Boolean(error)
 
   return (
     <>
@@ -67,7 +70,9 @@ export function HomeScreen() {
             <CardDescription>New sources and leads, newest first.</CardDescription>
           </CardHeader>
           <CardContent>
-            {loading ? (
+            {error ? (
+              <p className="text-sm text-destructive">{error.message}</p>
+            ) : loading ? (
               <div className="space-y-3">
                 {[0, 1, 2].map((i) => (
                   <Skeleton key={i} className="h-10" />
@@ -193,7 +198,12 @@ function EmbedCard() {
   const snippet = `<script src="${window.location.origin}/widget.js" data-title="Ask us" defer></script>`
 
   async function copy() {
-    await navigator.clipboard.writeText(snippet)
+    try {
+      await navigator.clipboard.writeText(snippet)
+    } catch {
+      toast.error('Your browser blocked copying. Select the code and copy it by hand.')
+      return
+    }
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
   }
@@ -224,8 +234,8 @@ function EmbedCard() {
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          Add your website's address to <code>CORS_ORIGINS</code> in the server's{' '}
-          <code>.env</code> so the widget may call the API.
+          Add your website's address to <code>CORS_ORIGINS</code> in the server's settings
+          (Render: Environment tab; locally: <code>.env</code>) so the widget may call the API.
         </p>
       </CardContent>
     </Card>

@@ -1,5 +1,6 @@
 import { ExternalLink, Globe, Info, Link2, Loader2, Plus, Trash2, Upload } from 'lucide-react'
 import { useRef, useState, type DragEvent, type FormEvent } from 'react'
+import { toast } from 'sonner'
 
 import { StatusBadge, TypeBadge } from '@/components/badges'
 import { PageHeader } from '@/components/Shell'
@@ -40,7 +41,10 @@ function AddKnowledge() {
   const [url, setUrl] = useState('')
 
   function sendFiles(files: FileList | null) {
-    for (const file of Array.from(files ?? [])) upload.mutate(file)
+    for (const file of Array.from(files ?? [])) {
+      if (file.size > MAX_MB * 1024 * 1024) toast.error(`${file.name} is larger than ${MAX_MB} MB.`)
+      else upload.mutate(file)
+    }
   }
 
   function onDrop(e: DragEvent) {
@@ -131,7 +135,7 @@ function SourcesCard() {
               <Skeleton key={i} className="h-10" />
             ))}
           </div>
-        ) : sources.isError ? (
+        ) : sources.isError && !sources.data ? (
           <p className="text-sm text-destructive">{sources.error.message}</p>
         ) : list.length === 0 ? (
           <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
@@ -227,7 +231,6 @@ function SourceRow({ source: s }: { source: Source }) {
             variant="ghost"
             aria-label={`Delete ${s.doc_name}`}
             onClick={() => setConfirming(true)}
-            disabled={s.status === 'processing'}
           >
             <Trash2 />
           </Button>

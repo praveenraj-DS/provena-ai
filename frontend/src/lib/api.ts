@@ -105,7 +105,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     // Provena errors: {error, message}. FastAPI validation errors: {detail: [...]}.
     const message =
       body?.message ??
-      (Array.isArray(body?.detail) ? body.detail[0]?.msg : undefined) ??
+      (Array.isArray(body?.detail) ? body.detail[0]?.msg?.replace(/^Value error, /, '') : body?.detail) ??
       `Request failed (${res.status})`
     if (res.status === 401 && admin && !key) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
     throw new ApiError(res.status, body?.error ?? 'request_failed', message)

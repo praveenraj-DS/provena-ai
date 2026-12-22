@@ -159,3 +159,27 @@ def test_meta_rejects_zero_positions(field):
 def test_chunk_rejects_empty_text():
     with pytest.raises(ValidationError):
         Chunk(id="c1", text="", metadata=make_meta())
+
+
+@pytest.mark.parametrize("phone", ["(555) 123-4567", "555.123.4567", "555/123/4567"])
+def test_common_phone_formats_are_accepted(phone):
+    from app.schemas.leads import LeadCreate
+    assert LeadCreate(name="A", email="a@x.com", phone=phone).phone == "5551234567"
+
+
+def test_blank_chat_message_is_rejected():
+    from app.schemas.chat import ChatRequest
+    with pytest.raises(ValidationError):
+        ChatRequest(message="  \n ")
+    assert ChatRequest(message=" hi ").message == "hi"
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("[]", []), ("", []),
+    ('["https://a.com/"]', ["https://a.com"]),
+    ("https://a.com/, https://b.com", ["https://a.com", "https://b.com"]),
+])
+def test_cors_origins_formats(monkeypatch, value, expected):
+    from app.core.config import Settings
+    monkeypatch.setenv("CORS_ORIGINS", value)
+    assert Settings(_env_file=None).cors_origins == expected

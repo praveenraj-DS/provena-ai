@@ -118,3 +118,31 @@ def test_cors_rejects_unknown_origin(client):
         "Access-Control-Request-Method": "GET",
     })
     assert "access-control-allow-origin" not in r.headers
+
+
+def test_health_answers_head_for_uptime_monitors(client):
+    assert client.head("/health").status_code == 200
+
+
+def test_oversized_bodies_are_refused_before_auth_and_parsing(client):
+    big = b"x" * (65 * 1024)
+    r = client.post("/api/v1/chat", content=big)
+    assert r.status_code == 413 and r.json()["error"] == "payload_too_large"
+    # Without a declared length the bytes are counted as they arrive.
+    assert client.post("/api/v1/chat", content=iter([big]),
+                       headers={"content-type": "application/json"}).status_code == 413
+    # Uploads get more room: this one is only stopped by the missing key.
+    assert client.post("/api/v1/sources/upload", files={"file": ("a.csv", big)}).status_code == 401
+
+
+def test_docs_work_in_development_and_are_off_in_production(client, monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.core.config import get_settings
+    from app.main import create_app
+
+    assert "Content-Security-Policy" not in client.get("/docs").headers
+    prod = get_settings().model_copy(update={"app_env": "production"})
+    monkeypatch.setattr("app.main.get_settings", lambda: prod)
+    live = TestClient(create_app(ui_dir=tmp_path / "x"))
+    assert [live.get(p).status_code for p in ("/docs", "/redoc", "/openapi.json")] == [404] * 3

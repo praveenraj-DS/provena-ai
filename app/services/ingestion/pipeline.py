@@ -1,9 +1,12 @@
 """Ingestion: turn an upload or URL into searchable, citable chunks.
 
 Two steps, so the API can answer quickly:
-1. create_*_source  - validate, replace an older copy, save status "processing".
+1. create_*_source  - validate, save status "processing".
 2. process_*        - runs in the background: load -> chunk -> store,
                       then set status "ready" (with chunk count) or "failed".
+
+An older copy with the same name stays searchable until the new one is stored,
+so a broken re-upload never loses what the assistant already knew.
 """
 
 import asyncio
@@ -20,6 +23,10 @@ from app.services.ingestion.loaders import FILE_LOADERS, Line, fetch_url, file_t
 log = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
+
+# One file is parsed at a time: several big scans at once would run a small
+# server out of memory. The others wait with status "processing".
+_parse_slot = asyncio.Semaphore(1)
 
 # Below this much text in a whole document, warn that content may be missing.
 LOW_TEXT_CHARS = 200
@@ -51,21 +58,31 @@ class IngestionService:
             raise IngestionError("The file is empty.", doc_name=filename)
         if len(data) > MAX_FILE_BYTES:
             raise IngestionError("The file is larger than 10 MB.", doc_name=filename)
-        await self._replace_existing(filename)
+        await self._remove_failed(filename)
         source = Source(id=uuid.uuid4().hex, doc_name=filename, source_type=source_type)
         await self.sources.insert(source)
         return source
 
     async def create_url_source(self, url: str) -> Source:
-        await self._replace_existing(url)
+        await self._remove_failed(url)
         source = Source(id=uuid.uuid4().hex, doc_name=url, source_type="web", url=url)
         await self.sources.insert(source)
         return source
 
-    async def _replace_existing(self, doc_name: str) -> None:
-        """A new upload with the same name replaces the old one entirely."""
+    async def _remove_failed(self, doc_name: str) -> None:
+        """Trying again clears earlier failed attempts from the list."""
         for old in await self.sources.find_by_name(doc_name):
-            await self.delete(old.id)
+            if old.status == "failed":
+                await self.delete(old.id)
+
+    async def _remove_older(self, source: Source) -> None:
+        """The new copy is stored: remove the older ones with the same name."""
+        for old in await self.sources.find_by_name(source.doc_name):
+            if old.id != source.id and old.created_at <= source.created_at:
+                try:
+                    await self.delete(old.id)
+                except Exception:  # the new copy is fine; the old can be deleted by hand
+                    log.warning("could not remove older copy source=%s", old.id)
 
     # ---------- step 2: process (background) ----------
 
@@ -74,7 +91,8 @@ class IngestionService:
 
         async def load() -> list[Line]:
             # Parsing is CPU work; keep it off the event loop.
-            return await asyncio.to_thread(loader, data, source.doc_name)
+            async with _parse_slot:
+                return await asyncio.to_thread(loader, data, source.doc_name)
 
         await self._process(source, load)
 
@@ -96,9 +114,13 @@ class IngestionService:
                 url=source.url,
             )
             await self.vectors.upsert(chunks)
+            if await self.sources.get(source.id) is None:
+                return await self._discard(source.id)
+            await self._remove_older(source)
             notice = notice_for(lines, source.source_type)
-            await self.sources.set_status(source.id, "ready", chunk_count=len(chunks),
-                                          notice=notice)
+            if not await self.sources.set_status(source.id, "ready", chunk_count=len(chunks),
+                                                 notice=notice):
+                return await self._discard(source.id)
             log.info("ingested source=%s chunks=%d ocr_lines=%d", source.id, len(chunks),
                      sum(1 for line in lines if line.ocr))
         except Exception as exc:
@@ -109,6 +131,12 @@ class IngestionService:
                 log.warning("ingestion failed source=%s: %s", source.id, message)
             await self._cleanup_chunks(source.id)
             await self.sources.set_status(source.id, "failed", error=message)
+
+    async def _discard(self, source_id: str) -> None:
+        """The source was deleted while it was processing: leave nothing behind,
+        or chat would keep answering from a document nobody can see or delete."""
+        log.info("source=%s was deleted while processing", source_id)
+        await self._cleanup_chunks(source_id)
 
     async def _cleanup_chunks(self, source_id: str) -> None:
         try:

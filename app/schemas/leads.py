@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -35,9 +36,10 @@ class _Contact(BaseModel):
     def clean_phone(cls, v: str | None) -> str | None:
         if v is None:
             return None
-        cleaned = v.replace(" ", "").replace("-", "")
+        # People write (555) 123-4567, 555.123.4567, +91 98765 43210...
+        cleaned = re.sub(r"[\s\-‐‑–().\/]", "", v)
         digits = cleaned[1:] if cleaned.startswith("+") else cleaned
-        if not digits.isdigit() or not 7 <= len(digits) <= 15:
+        if not (digits.isascii() and digits.isdigit()) or not 7 <= len(digits) <= 15:
             raise ValueError(
                 "phone must be 7-15 digits, with an optional leading +"
             )

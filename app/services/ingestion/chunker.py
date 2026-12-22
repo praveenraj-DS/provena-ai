@@ -5,7 +5,8 @@ Rules:
 - A chunk never spans two PDF pages, so it cites one page.
 - Neighbouring chunks share up to `overlap_chars` of lines, so a sentence
   split across a boundary is still found whole in one of them.
-- A CSV row is always its own chunk (one product or record per chunk).
+- A CSV row is always its own chunk (one product or record per chunk), unless
+  it is longer than `CSV_MAX_CHARS`: then it is split like a long line.
 - A single line longer than `max_chars` is cut at spaces into several
   chunks that all cite that same line.
 """
@@ -17,6 +18,7 @@ from app.services.ingestion.loaders import Line
 
 MAX_CHARS = 800
 OVERLAP_CHARS = 100
+CSV_MAX_CHARS = 2000  # beyond this, search ignores the end of the text
 
 
 def _split_long(line: Line, max_chars: int) -> list[Line]:
@@ -75,7 +77,7 @@ def chunk_lines(
     overlap_chars: int = OVERLAP_CHARS,
 ) -> list[Chunk]:
     if source_type == "csv":
-        windows = [[line] for line in lines]
+        windows = [[piece] for line in lines for piece in _split_long(line, CSV_MAX_CHARS)]
     else:
         expanded = [piece for line in lines for piece in _split_long(line, max_chars)]
         windows = []

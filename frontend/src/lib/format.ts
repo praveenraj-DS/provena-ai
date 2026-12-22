@@ -32,15 +32,16 @@ export function isThisWeek(iso: string): boolean {
 export function toCsv(rows: Record<string, unknown>[], columns: string[]): string {
   const cell = (v: unknown) => {
     let s = v == null ? '' : String(v)
-    if (/^[=+\-@]/.test(s)) s = `'${s}`
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   return [columns.join(','), ...rows.map((r) => columns.map((c) => cell(r[c])).join(','))].join('\n')
 }
 
+/** The leading byte-order mark makes Excel read accents and other scripts correctly. */
 export function download(filename: string, text: string, type = 'text/csv') {
-  const url = URL.createObjectURL(new Blob([text], { type }))
+  const url = URL.createObjectURL(new Blob(['\uFEFF', text], { type: `${type};charset=utf-8` }))
   const a = Object.assign(document.createElement('a'), { href: url, download: filename })
   a.click()
-  URL.revokeObjectURL(url)
+  setTimeout(() => URL.revokeObjectURL(url), 1000) // Safari needs it a moment longer
 }

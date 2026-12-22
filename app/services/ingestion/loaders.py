@@ -11,6 +11,7 @@ show later, so each loader keeps the most precise position its format has:
 """
 
 import asyncio
+import codecs
 import csv
 import io
 import ipaddress
@@ -21,11 +22,10 @@ from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 
 import httpx
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 from docx import Document
 from docx.table import Table
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
 
 from app.core.errors import IngestionError
 from app.services.ingestion import ocr
@@ -135,7 +135,7 @@ def load_pdf(data: bytes, name: str) -> list[Line]:
                             lines.append(Line(cleaned, line_no, page=page_no, ocr=True))
     except IngestionError:
         raise
-    except (PdfReadError, ValueError, KeyError) as exc:
+    except Exception as exc:  # damaged files make pypdf raise many unrelated types
         raise IngestionError("The PDF could not be read.", doc_name=name) from exc
     return _require_text(lines, name)
 
@@ -184,21 +184,52 @@ def load_docx(data: bytes, name: str) -> list[Line]:
 # ---------- CSV ----------
 
 def _decode(data: bytes) -> str:
-    try:
-        return data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return data.decode("latin-1")
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", errors="replace")  # Excel's "Unicode Text"
+    # cp1252 is what Excel on Windows writes: it has the euro sign and curly quotes.
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            pass
+    return data.decode("latin-1")
+
+
+def _delimiter(text: str) -> str:
+    """The separator used in the header: Excel writes ';' in many countries."""
+    header = next((ln for ln in text.splitlines() if ln.strip()), "")
+    header = re.sub(r'"[^"]*"', "", header)  # separators inside quotes don't count
+    return max(",;\t|", key=header.count)     # a tie keeps the comma
+
+
+def _column_names(header: list[str]) -> list[str]:
+    """Every column gets its own name, so repeated or blank headers lose nothing."""
+    names: list[str] = []
+    for n, raw in enumerate(header, start=1):
+        base = _clean(raw) or f"column {n}"
+        name, copy = base, 2
+        while name in names:
+            name, copy = f"{base} ({copy})", copy + 1
+        names.append(name)
+    return names
 
 
 def load_csv(data: bytes, name: str) -> list[Line]:
-    reader = csv.DictReader(io.StringIO(_decode(data)))
-    if not reader.fieldnames:
-        raise IngestionError("The CSV file has no header row.", doc_name=name)
+    text = _decode(data)
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=_delimiter(text))
     lines: list[Line] = []
     try:
-        for row_id, row in enumerate(reader, start=1):
-            parts = [f"{_clean(k)}: {_clean(v)}" for k, v in row.items()
-                     if k and isinstance(v, str) and _clean(v)]
+        header = next((row for row in reader if any(c.strip() for c in row)), None)
+        if header is None:
+            raise IngestionError("The CSV file has no header row.", doc_name=name)
+        names = _column_names(header)
+        row_id = 0
+        for row in reader:
+            if not row:  # blank line
+                continue
+            row_id += 1
+            parts = [f"{names[i] if i < len(names) else f'column {i + 1}'}: {_clean(v)}"
+                     for i, v in enumerate(row) if _clean(v)]
             if parts:
                 # reader.line_num = the file line where this row ended.
                 lines.append(Line("; ".join(parts), reader.line_num, row_id=row_id))
@@ -209,19 +240,64 @@ def load_csv(data: bytes, name: str) -> list[Line]:
 
 # ---------- Web page ----------
 
-_NOISE_TAGS = ["script", "style", "noscript", "nav", "footer", "header",
-               "aside", "form", "svg", "iframe"]
+# Not <form>: some sites wrap the whole page in one, so only its controls go.
+_NOISE_TAGS = ["script", "style", "noscript", "template", "nav", "footer", "aside",
+               "svg", "iframe", "button", "select", "textarea"]
+
+# Tags that sit inside a sentence. Every other tag starts a new line.
+_INLINE_TAGS = {"a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "data",
+                "del", "dfn", "em", "font", "i", "ins", "kbd", "label", "mark", "q", "s",
+                "samp", "small", "span", "strike", "strong", "sub", "sup", "time", "tt",
+                "u", "var", "wbr"}
+_BREAK = "\ue000"  # marks a line break; a private character no page uses
 
 
-def html_to_lines(html: str) -> tuple[str | None, list[Line]]:
-    """Return the page title and its readable text as lines."""
-    soup = BeautifulSoup(html, "lxml")
+def html_to_lines(html: str | bytes, encoding: str | None = None) -> tuple[str | None, list[Line]]:
+    """Return the page title and its readable text as lines.
+
+    Given bytes, the encoding comes from `encoding` (the HTTP header), else
+    from the page's own <meta charset>.
+    """
+    if isinstance(html, bytes):
+        soup = BeautifulSoup(html, "lxml", from_encoding=encoding)
+    else:
+        soup = BeautifulSoup(html, "lxml")
     title = _clean(soup.title.get_text()) if soup.title else None
     for tag in soup(_NOISE_TAGS):
         tag.decompose()
-    texts = [_clean(t) for t in soup.get_text("\n").splitlines()]
+    for tag in soup("header"):
+        # The site's banner is noise; an article's header holds its heading.
+        if not tag.find_parent(["article", "main", "section"]):
+            tag.decompose()
+
+    for tag in soup.find_all(True):
+        if tag.name == "br":
+            tag.replace_with(_BREAK)
+        elif tag.name == "pre":
+            for text in tag.find_all(string=True):
+                text.replace_with(text.replace("\n", _BREAK))
+            tag.insert(0, _BREAK)
+            tag.append(_BREAK)
+        elif tag.name in ("td", "th"):
+            if tag.find_next_sibling(["td", "th"]):
+                tag.append(" | ")  # keep a table row on one line
+        elif tag.name not in _INLINE_TAGS:
+            tag.insert(0, _BREAK)
+            tag.append(_BREAK)
+        elif isinstance(tag.previous_sibling, Tag):
+            tag.insert_before(" ")  # <span>Pro</span><span>$49</span>
+    texts = [_clean(t).strip("| ") for t in soup.get_text().split(_BREAK)]
     lines = [Line(t, n) for n, t in enumerate((t for t in texts if t), start=1)]
     return title or None, lines
+
+
+def _plain_lines(body: bytes, encoding: str | None) -> list[Line]:
+    try:
+        text = body.decode(encoding or "utf-8", errors="replace")
+    except LookupError:  # the server named an encoding that doesn't exist
+        text = body.decode("utf-8", errors="replace")
+    texts = (_clean(t) for t in text.splitlines())
+    return [Line(t, n) for n, t in enumerate((t for t in texts if t), start=1)]
 
 
 async def resolve_host(host: str) -> list[str]:
@@ -237,13 +313,16 @@ async def check_public_url(url: str, resolve: Resolver = resolve_host) -> None:
     localhost, private networks (10.x, 192.168.x...), link-local cloud
     metadata (169.254.169.254) or other reserved ranges.
     """
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError as exc:
+        raise IngestionError("The web address is not valid.", url=url) from exc
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise IngestionError("Only http and https web addresses are allowed.", url=url)
     host = parts.hostname
     try:
         addresses = [host] if _is_ip(host) else await resolve(host)
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:  # UnicodeError: not a possible host name
         raise IngestionError("The web address could not be found.", url=url) from exc
     for addr in addresses:
         ip = ipaddress.ip_address(addr.split("%")[0])
@@ -293,15 +372,18 @@ async def fetch_url(
                         body.extend(part)
                         if len(body) > MAX_PAGE_BYTES:
                             raise IngestionError("The page is larger than 5 MB.", url=url)
-                    encoding = resp.encoding or "utf-8"
+                    encoding = resp.charset_encoding
                     break
             else:
                 raise IngestionError("The page redirects too many times.", url=url)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
         raise IngestionError("The page could not be fetched.", url=url) from exc
 
-    html = bytes(body).decode(encoding, errors="replace")
-    title, lines = html_to_lines(html)
+    if "html" in ctype:
+        # Parsing is CPU work; keep it off the event loop.
+        title, lines = await asyncio.to_thread(html_to_lines, bytes(body), encoding)
+    else:
+        title, lines = None, _plain_lines(bytes(body), encoding)
     return title, _require_text(lines, url)
 
 

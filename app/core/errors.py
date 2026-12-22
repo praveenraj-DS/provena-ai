@@ -111,6 +111,14 @@ class DependencyUnavailable(ProvenaError):
     default_message = "A required service is not reachable. Please retry."
 
 
+class PayloadTooLarge(ProvenaError):
+    """The request body is bigger than any valid request."""
+
+    status_code = 413  # Content Too Large
+    code = "payload_too_large"
+    default_message = "The request is too large. Files can be up to 10 MB."
+
+
 class RateLimited(ProvenaError):
     """Too many requests from one client; details carry retry_after seconds."""
 

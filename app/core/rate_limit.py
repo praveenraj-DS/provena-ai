@@ -12,6 +12,7 @@ several server processes would need a shared store such as Redis.
 """
 
 import hmac
+import ipaddress
 import math
 import time
 from collections import deque
@@ -22,6 +23,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import RateLimited
 
 WINDOW_SECONDS = 60.0
+MAX_KEYS = 10_000  # above this, forget clients whose window has passed
 
 
 class SlidingWindow:
@@ -53,6 +55,9 @@ class SlidingWindow:
 
     def record(self, key: str) -> None:
         self._recent(key)
+        if len(self._events) >= MAX_KEYS:
+            for known in list(self._events):
+                self._recent(known)  # drops the key when nothing recent is left
         self._events.setdefault(key, deque()).append(self.clock())
 
     def hit(self, key: str) -> int:
@@ -63,13 +68,27 @@ class SlidingWindow:
         return wait
 
 
+def _bucket(ip: str) -> str:
+    """The key to count an address under. One IPv6 customer gets a whole /64
+    network, so counting single IPv6 addresses would let them dodge limits."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if addr.version == 4:
+        return ip
+    if addr.ipv4_mapped:
+        return str(addr.ipv4_mapped)
+    return str(ipaddress.ip_network((int(addr), 64), strict=False))
+
+
 def client_ip(request: Request, settings: Settings) -> str:
     if settings.trust_proxy:
         # Only a header the proxy itself overwrites; see Settings.client_ip_header.
         real = request.headers.get(settings.client_ip_header, "").strip()
         if real:
-            return real
-    return request.client.host if request.client else "unknown"
+            return _bucket(real)
+    return _bucket(request.client.host) if request.client else "unknown"
 
 
 def install(app, settings: Settings) -> None:
@@ -80,14 +99,24 @@ def install(app, settings: Settings) -> None:
 def has_admin_key(request: Request, settings: Settings) -> bool:
     given = request.headers.get("x-admin-key")
     expected = settings.admin_api_key.get_secret_value()
+    # compare_digest takes the same time whatever the input, so the key
+    # cannot be guessed character by character from response times.
     return bool(given) and hmac.compare_digest(given.encode(), expected.encode())
 
 
 def limit_public(request: Request) -> None:
     """Dependency for public routes."""
     settings = get_settings()
-    if has_admin_key(request, settings):
-        return
-    wait = request.app.state.public_limiter.hit(client_ip(request, settings))
+    ip = client_ip(request, settings)
+    if request.headers.get("x-admin-key"):
+        # Wrong keys count here too, and a locked-out client is treated as any
+        # visitor even with the right key. Otherwise this route would tell a
+        # guesser which key is right, past the admin lockout.
+        fails = request.app.state.admin_fail_limiter
+        if not fails.retry_after(ip):
+            if has_admin_key(request, settings):
+                return
+            fails.record(ip)
+    wait = request.app.state.public_limiter.hit(ip)
     if wait:
         raise RateLimited(retry_after=wait)

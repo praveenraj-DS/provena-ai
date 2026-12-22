@@ -38,3 +38,14 @@ def test_security_headers(tmp_path):
     api = client.get("/health")
     assert api.headers["X-Content-Type-Options"] == "nosniff"
     assert "Content-Security-Policy" not in api.headers
+
+
+def test_pages_are_rechecked_and_hashed_assets_cached(tmp_path):
+    client = build(tmp_path)
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "index-abc.js").write_text("1")
+    assert client.get("/").headers["Cache-Control"] == "no-cache"
+    assert client.get("/widget.js").headers["Cache-Control"] == "no-cache"
+    assert "immutable" in client.get("/assets/index-abc.js").headers["Cache-Control"]
+    missing = client.get("/assets/old.js")
+    assert missing.status_code == 404 and "immutable" not in missing.headers.get("Cache-Control", "")
