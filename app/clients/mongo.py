@@ -14,6 +14,7 @@ from pymongo.errors import PyMongoError
 
 from app.core.config import Settings, get_settings
 from app.core.errors import DependencyUnavailable
+from app.repositories.answer_repo import KEEP_DAYS
 
 log = logging.getLogger(__name__)
 
@@ -73,4 +74,12 @@ async def ensure_indexes() -> None:
     if get_settings().app_env == "production" and "email_unique" in await db.leads.index_information():
         await db.leads.drop_index("email_unique")
     await db.leads.create_index([("created_at", DESCENDING)], name="created_at_desc")
+    await db.chats.create_index([("owner", ASCENDING), ("updated_at", DESCENDING)],
+                                name="owner_updated_at")
+    await db.missing_questions.create_index([("owner", ASCENDING), ("times", DESCENDING)],
+                                            name="owner_times")
+    await db.missing_questions.create_index([("last_asked", ASCENDING)], name="expire",
+                                            expireAfterSeconds=KEEP_DAYS * 24 * 3600)
+    await db.quick_answers.create_index([("owner", ASCENDING), ("updated_at", DESCENDING)],
+                                        name="owner_updated_at")
     await db.sources.create_index([("created_at", DESCENDING)], name="created_at_desc")

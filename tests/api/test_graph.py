@@ -13,6 +13,7 @@ def test_graph_needs_sign_in(client):
     for path in ("", "/sources", "/passages?topic=x"):
         assert client.get(BASE + path).status_code == 401
     assert client.post(f"{BASE}/sources/x/build").status_code == 401
+    assert client.post(f"{BASE}/answer", json={"passages": ["x:0"]}).status_code == 401
 
 
 def test_says_so_when_not_set_up(app, client, admin_headers):

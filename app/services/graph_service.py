@@ -37,6 +37,7 @@ MAX_REQUESTS = 30       # larger sources would use up a free day's requests
 PAUSE_SECONDS = 20.0    # between requests, so visitors' questions still get through
 MAX_NODES = 120         # more than this is unreadable on screen
 MAX_PASSAGES = 20
+MAX_ANSWER_NODES = 24    # beside a chat answer, where there is less room
 MAX_NAME = 60
 NEUTRAL_LABEL = "mentioned with"  # when the text does not say how two topics relate
 _FILLER = {"a", "an", "the", "is", "are", "be", "by", "of", "for", "with", "to", "in", "on",
@@ -295,6 +296,26 @@ class GraphService:
 
     async def read(self, owner: str | None, source_id: str | None = None) -> Graph:
         return await self.graph.read(await self._source_ids(owner, source_id), MAX_NODES)
+
+    async def behind_answer(self, owner: str | None, passages: list[str], answer: str) -> Graph:
+        """The topics in the passages a chat answer cites: those the answer
+        names first, then the ones linked to them."""
+        own = set(await self._source_ids(owner, None))
+        passages = [p for p in passages if p.rpartition(":")[0] in own]
+        if not passages:
+            return Graph(nodes=[], edges=[], total_nodes=0)
+        sources = sorted({p.rpartition(":")[0] for p in passages})
+        graph = await self.graph.read(sources, MAX_NODES, passages)
+        words = _words(answer)
+        for n in graph.nodes:
+            n.named = _in_order(n.key.split(), words) >= 0
+        named = {n.key for n in graph.nodes if n.named}
+        near = {k for e in graph.edges if {e.source, e.target} & named for k in (e.source, e.target)}
+        graph.nodes.sort(key=lambda n: (not n.named, n.key not in near))  # else best connected first
+        graph.nodes = graph.nodes[:MAX_ANSWER_NODES]
+        shown = {n.key for n in graph.nodes}
+        graph.edges = [e for e in graph.edges if e.source in shown and e.target in shown]
+        return graph
 
     async def passages(self, owner: str | None, topic: str, other: str | None = None,
                        source_id: str | None = None) -> list[Passage]:

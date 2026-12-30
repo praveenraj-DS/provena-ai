@@ -3,7 +3,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, HttpUrl, model_validator
 
-SourceType = Literal["pdf", "docx", "web", "csv", "image", "xlsx", "pptx", "txt"]
+SourceType = Literal["pdf", "docx", "web", "csv", "image", "xlsx", "pptx", "txt",
+                     "quick"]  # quick: an answer typed by the owner, never a Source
+MAX_SITE_PAGES = 250  # listed, and added at once
 SourceStatus = Literal["processing", "ready", "failed"]
 
 
@@ -67,3 +69,15 @@ class Source(BaseModel):
 
 class UrlSourceRequest(BaseModel):
     url: HttpUrl
+
+
+class UrlSourcesRequest(BaseModel):
+    urls: list[HttpUrl] = Field(min_length=1, max_length=MAX_SITE_PAGES)
+
+
+class SitePages(BaseModel):
+    """The pages found on a website. Nothing is stored until they are added."""
+
+    host: str
+    pages: list[str]  # at most MAX_SITE_PAGES
+    total: int        # how many there are

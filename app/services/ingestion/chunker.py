@@ -9,6 +9,8 @@ Rules:
   it is longer than `ROW_MAX_CHARS`: then it is split like a long line.
 - A single line longer than `max_chars` is cut at spaces into several
   chunks that all cite that same line.
+- Web pages: every chunk after the first starts with the page's title, so
+  "How to use" on a product's page still says which product it is about.
 """
 
 from dataclasses import replace
@@ -20,6 +22,8 @@ from app.services.ingestion.loaders import Line
 MAX_CHARS = 800
 OVERLAP_CHARS = 100
 ROW_MAX_CHARS = 2000  # beyond this, search ignores the end of the text
+TITLE_MAX_CHARS = 150
+TITLE_PREFIX = "Page: "
 
 
 def _split_long(line: Line, max_chars: int) -> list[Line]:
@@ -74,6 +78,7 @@ def chunk_lines(
     doc_name: str,
     source_type: SourceType,
     url: str | None = None,
+    title: str | None = None,
     max_chars: int = MAX_CHARS,
     overlap_chars: int = OVERLAP_CHARS,
 ) -> list[Chunk]:
@@ -90,9 +95,12 @@ def chunk_lines(
     chunks = []
     for n, window in enumerate(windows):
         first, last = window[0], window[-1]
+        text = "\n".join(line.text for line in window)
+        if title and n > 0:
+            text = f"{TITLE_PREFIX}{title[:TITLE_MAX_CHARS]}\n{text}"
         chunks.append(Chunk(
             id=f"{source_id}:{n}",
-            text="\n".join(line.text for line in window),
+            text=text,
             metadata=ChunkMetadata(
                 source_type=source_type,
                 doc_name=doc_name,

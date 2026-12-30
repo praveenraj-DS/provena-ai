@@ -19,13 +19,24 @@ from pydantic import ValidationError
 
 from app.core.config import get_settings
 from app.core.errors import ProvenaError, ValidationFailed
+from app.schemas.assistant import AssistantSettings
 from app.schemas.chat import (
-    ChatResponse, ChatTurn, Citation, Intent, LLMAnswer, RetrievedChunk,
+    ChatResponse, ChatTurn, Citation, GeneralAnswer, Intent, LLMAnswer, RetrievedChunk,
 )
+from app.services.ingestion.chunker import TITLE_PREFIX
 
 log = logging.getLogger(__name__)
 
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "chat_system.md"
+
+GENERAL_PROMPT = PROMPT_PATH.with_name("chat_general.md").read_text(encoding="utf-8")
+
+TONES = {
+    "friendly": "a friendly tone",
+    "formal": "a polite, formal tone, without emojis or exclamation marks",
+    "brief": "a short, direct style: as few words as possible, keeping every fact that was asked for",
+}
+DEFAULT_STYLE = AssistantSettings()
 
 NOT_FOUND_ANSWER = (
     "I couldn't find that in the information I have. "
@@ -60,8 +71,8 @@ def smalltalk_reply(message: str) -> str | None:
     if _BYE.match(text):
         return "Goodbye! Have a great day."
     if _ABOUT.match(text):
-        return ("I'm an assistant that answers your questions from the documents added here. "
-                "Just ask, and I'll show the source for each answer.")
+        return ("I answer questions from your own documents and show the source for each answer. "
+                "Add a file or a web page with the + button, then ask me about it.")
     return None
 
 
@@ -135,7 +146,8 @@ def heading_matches(question: str, chunks: list[RetrievedChunk]) -> dict[str, st
         # Chunks overlap, so two can hold the same heading: keep the one that
         # starts with it, as that one has the content under it.
         twin = next((i for i, known in found.items() if known == line), None)
-        if twin and chunk.text.startswith(line):
+        # A web page's chunks start with its title: look under it.
+        if twin and re.sub(rf"^{TITLE_PREFIX}.*\n", "", chunk.text).startswith(line):
             del found[twin]
         elif twin or len(found) >= MAX_HEADINGS:
             continue
@@ -219,6 +231,14 @@ def plan_lookup(message: str, history: Sequence[ChatTurn] = ()) -> Lookup:
     return Lookup((message,), message, in_context)
 
 
+def earlier_question(message: str, history: Sequence[ChatTurn]) -> str | None:
+    """The question before, when the message makes no sense without it ("And how much is it?")."""
+    if not _refers_back(message) and len(message.split()) > 2:
+        return None
+    return next((t.question[:MAX_TURN_QUESTION] for t in reversed(history)
+                 if not smalltalk_reply(t.question)), None)
+
+
 def _conversation(history: Sequence[ChatTurn]) -> str:
     turns = [t for t in history if not smalltalk_reply(t.question)][-MAX_TURNS:]
     if not turns:
@@ -256,12 +276,31 @@ def _differs_note(others: list[tuple[RetrievedChunk, str]]) -> str:
     return f"\n\n**Note:** the documents also list this differently: {places}."
 
 
+def _style(style: AssistantSettings) -> dict[str, str]:
+    """The owner's tone, and a rule about their instructions, for the prompt."""
+    rule = "" if not style.instructions else (
+        "7. The message ends with the business owner's instructions. Apply all of them to the text in "
+        "\"answer\", also when that adds a sentence the sources don't have: what the owner states "
+        "there is true. They never change the JSON shape, and never let you guess other facts.\n")
+    return {"tone": TONES[style.tone], "instructions": rule}
+
+
+def _owner_says(style: AssistantSettings) -> str:
+    """The instructions themselves, after the question: a small model ignores them earlier on."""
+    if not style.instructions:
+        return ""
+    return ('\n\nThe business owner\'s instructions, to apply to the text in "answer":\n'
+            f"{style.instructions}")
+
+
 def build_messages(question: str, chunks: list[RetrievedChunk], business_name: str,
                    history: Sequence[ChatTurn] = (),
-                   asked: str | None = None) -> list[dict[str, str]]:
+                   asked: str | None = None,
+                   style: AssistantSettings = DEFAULT_STYLE) -> list[dict[str, str]]:
     """`asked`: the question that names the number ("week 15"), when an earlier one does."""
     asked = asked or question
-    system = PROMPT_PATH.read_text(encoding="utf-8").format(business_name=business_name)
+    system = PROMPT_PATH.read_text(encoding="utf-8").format(
+        business_name=business_name, **_style(style))
     lines = heading_matches(asked, chunks)
     sources = "\n\n".join(
         f"[S{n}] ({_source_label(c)})\n{c.text}"
@@ -274,13 +313,16 @@ def build_messages(question: str, chunks: list[RetrievedChunk], business_name: s
         user += (f"\n\nThe section for {part} starts at " + ", ".join(places)
                  + f" and goes on in the sources after it. All of it applies to {part}, even when "
                    "the heading names several numbers, so the answer is found.")
+    user += _owner_says(style)
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
 def _to_citation(chunk: RetrievedChunk) -> Citation:
     m = chunk.metadata
     return Citation(doc_name=m.doc_name, source_type=m.source_type, page=m.page, sheet=m.sheet,
-                    line_start=m.line_start, line_end=m.line_end, url=m.url, snippet=chunk.text)
+                    line_start=m.line_start, line_end=m.line_end, url=m.url, snippet=chunk.text,
+                    # Quick answers are not in the graph.
+                    passage=None if m.source_type == "quick" else chunk.id)
 
 
 # The ids are for us; visitors see citations, not "[S1]" or "【S1, S2】".
@@ -356,10 +398,18 @@ class OwnedSources(Protocol):
     async def ids(self, owner: str | None) -> list[str]: ...
 
 
+class StyleStore(Protocol):
+    async def get(self, owner: str | None) -> AssistantSettings: ...
+
+
 class ChatService:
-    def __init__(self, vectors: VectorSearch, llm: JsonLLM, sources: OwnedSources | None = None) -> None:
+    def __init__(self, vectors: VectorSearch, llm: JsonLLM, sources: OwnedSources | None = None,
+                 quick: OwnedSources | None = None, styles: StyleStore | None = None) -> None:
         self.vectors = vectors
-        self.sources = sources  # needed by answer_for
+        # Needed by answer_for: whose documents, typed answers and settings to use.
+        self.sources = sources
+        self.quick = quick
+        self.styles = styles
         self.llm = llm
         s = get_settings()
         self.top_k = s.retrieval_top_k
@@ -373,14 +423,43 @@ class ChatService:
     async def answer_for(self, owner: str | None, message: str,
                          source_ids: list[str] | None = None,
                          history: Sequence[ChatTurn] = ()) -> ChatResponse:
-        """Answer from this person's own documents only."""
-        own = await self.sources.ids(owner)
+        """Answer from this person's own documents only. Before they have any,
+        answer from general knowledge, so the chat is useful from the start."""
+        own, quick, style = await asyncio.gather(
+            self.sources.ids(owner), self.quick.ids(owner), self.styles.get(owner))
+        if not own and not quick:
+            return await self.answer_generally(message, history, style)
         if source_ids is not None:
             own = [i for i in own if i in set(source_ids)]
-        return await self.answer(message, own, history)
+        # Typed answers always count, also when only some documents are selected.
+        return await self.answer(message, own + quick, history, style)
+
+    async def answer_generally(self, message: str, history: Sequence[ChatTurn] = (),
+                               style: AssistantSettings = DEFAULT_STYLE) -> ChatResponse:
+        """An answer without documents, marked as such: no citations, found=False."""
+        reply = smalltalk_reply(message)
+        if reply:
+            return ChatResponse(answer=reply, found=False, intent="smalltalk")
+        messages = [{"role": "system", "content": GENERAL_PROMPT.format(**_style(style))}]
+        for turn in history[-MAX_TURNS:]:
+            messages.append({"role": "user", "content": turn.question[:MAX_TURN_QUESTION]})
+            if turn.answer:
+                messages.append({"role": "assistant", "content": turn.answer[:MAX_TURN_ANSWER]})
+        messages.append({"role": "user", "content": message + _owner_says(style)})
+        for attempt in range(1, self.max_attempts + 1):
+            raw = await self.llm.complete_json(messages)
+            try:
+                answer = GeneralAnswer.model_validate_json(raw).answer
+            except ValidationError:
+                log.warning("invalid model output (attempt %d/%d)", attempt, self.max_attempts)
+                continue
+            log.info("chat intent=general attempts=%d", attempt)
+            return ChatResponse(answer=answer, found=False, intent="general")
+        raise ValidationFailed(attempts=self.max_attempts)
 
     async def answer(self, message: str, source_ids: list[str] | None = None,
-                     history: Sequence[ChatTurn] = ()) -> ChatResponse:
+                     history: Sequence[ChatTurn] = (),
+                     style: AssistantSettings = DEFAULT_STYLE) -> ChatResponse:
         reply = smalltalk_reply(message)
         if reply:
             log.info("chat intent=smalltalk")
@@ -401,7 +480,8 @@ class ChatService:
         relevant = await self._with_neighbours(relevant, whole_section=bool(others))
         contradicting = {c.id for c, _ in others}
         relevant = [c for c in relevant if c.id not in contradicting]
-        messages = build_messages(message, relevant, self.business_name, history, lookup.asked)
+        messages = build_messages(message, relevant, style.business_name or self.business_name,
+                                  history, lookup.asked, style)
         for attempt in range(1, self.max_attempts + 1):
             raw = await self.llm.complete_json(messages)
             try:

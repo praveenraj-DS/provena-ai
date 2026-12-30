@@ -7,7 +7,7 @@ import pytest
 from app.clients import neo4j
 from app.core.errors import IngestionError, LLMError, NotFound
 from app.schemas.chat import RetrievedChunk
-from app.schemas.graph import Graph
+from app.schemas.graph import Graph, GraphEdge, GraphNode
 from app.schemas.sources import ChunkMetadata, Source
 from app.services import graph_service
 from app.services.graph_service import BATCH, MAX_REQUESTS, GraphService, find_quote, parse_graph, topic_key
@@ -168,7 +168,7 @@ class GraphRepo:
     async def replace(self, source_id, topics, links, keep):
         self.saved[source_id] = topics
 
-    async def read(self, source_ids, limit):
+    async def read(self, source_ids, limit, passages=None):
         self.asked = source_ids
         return Graph(nodes=[], edges=[], total_nodes=0)
 
@@ -273,3 +273,24 @@ def test_rebuilding_keeps_the_graphs_of_other_people(make):
     service.graph.replace = spy
     asyncio.run(build(service))
     assert sorted(kept) == ["s1", "s2"]
+
+
+def test_answer_graph_puts_the_topics_the_answer_names_first(make):
+    service = make()
+
+    def node(key):
+        return GraphNode(key=key, name=key, type="topic", mentions=1)
+
+    async def read(source_ids, limit, passages=None):
+        assert (source_ids, passages) == (["s1"], ["s1:0"])
+        others = [node(f"other {i}") for i in range(40)]
+        return Graph(nodes=[*others, node("sso"), node("pro plan")], total_nodes=42, edges=[
+            GraphEdge(source="pro plan", target="sso", labels=["includes"]),
+            GraphEdge(source="other 38", target="other 39", labels=["x"])])
+
+    service.graph.read = read
+    graph = asyncio.run(service.behind_answer(None, ["s1:0", "gone:1"], "The Pro plans cost $49."))
+    assert [(n.key, n.named) for n in graph.nodes[:3]] == [
+        ("pro plan", True), ("sso", False), ("other 0", False)]
+    assert len(graph.nodes) == graph_service.MAX_ANSWER_NODES
+    assert [e.target for e in graph.edges] == ["sso"]  # links to topics left out are too

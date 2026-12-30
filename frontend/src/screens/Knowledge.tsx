@@ -1,29 +1,28 @@
-import { ExternalLink, Globe, Info, Link2, Loader2, Plus, Trash2, Upload } from 'lucide-react'
+import { ChevronRight, ExternalLink, Globe, Info, Link2, Loader2, Plus, RotateCw, Trash2, Upload } from 'lucide-react'
 import { useRef, useState, type DragEvent, type FormEvent } from 'react'
-import { toast } from 'sonner'
 
 import { StatusBadge, TypeBadge } from '@/components/badges'
 import { PageHeader } from '@/components/Shell'
+import { SitePages } from '@/components/SitePages'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useAddUrl, useDeleteSource, useSources, useUpload } from '@/hooks/queries'
+import { useAddUrl, useAddUrls, useDeleteSource, useDeleteSources, useFindPages, useSources } from '@/hooks/queries'
+import { ACCEPT, MAX_MB, useUploadFiles } from '@/hooks/useUploadFiles'
 import type { Source } from '@/lib/api'
 import { shortDate } from '@/lib/format'
+import { groupSources, type SourceGroup } from '@/lib/sites'
 import { cn } from '@/lib/utils'
-
-const ACCEPT = '.pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp'
-const MAX_MB = 10
 
 export function KnowledgeScreen() {
   return (
     <>
       <PageHeader
         title="Knowledge"
-        description="Your own documents: nobody else who signs in can see them. Add some, then try them with the chat button in the corner."
+        description="Your own documents: nobody else who signs in can see them. Add some, then ask about them in a new chat."
       />
       <div className="space-y-4">
         <AddKnowledge />
@@ -34,32 +33,26 @@ export function KnowledgeScreen() {
 }
 
 function AddKnowledge() {
-  const upload = useUpload()
+  const upload = useUploadFiles()
   const addUrl = useAddUrl()
+  const find = useFindPages()
   const input = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const [url, setUrl] = useState('')
 
-  function sendFiles(files: FileList | null) {
-    for (const file of Array.from(files ?? [])) {
-      if (file.size > MAX_MB * 1024 * 1024) toast.error(`${file.name} is larger than ${MAX_MB} MB.`)
-      else upload.mutate(file)
-    }
-  }
-
   function onDrop(e: DragEvent) {
     e.preventDefault()
     setDragging(false)
-    sendFiles(e.dataTransfer.files)
+    upload.send(e.dataTransfer.files)
   }
 
-  function submitUrl(e: FormEvent) {
+  const typed = url.trim()
+  const address = /^https?:\/\//i.test(typed) ? typed : `https://${typed}`
+  const busy = addUrl.isPending || find.isPending
+
+  function findPages(e: FormEvent) {
     e.preventDefault()
-    const value = url.trim()
-    if (!value) return
-    addUrl.mutate(/^https?:\/\//i.test(value) ? value : `https://${value}`, {
-      onSuccess: () => setUrl(''),
-    })
+    if (typed && !busy) find.mutate(address)
   }
 
   return (
@@ -92,25 +85,48 @@ function AddKnowledge() {
           multiple
           hidden
           onChange={(e) => {
-            sendFiles(e.target.files)
+            upload.send(e.target.files)
             e.target.value = ''
           }}
         />
-        <form onSubmit={submitUrl} className="flex gap-2">
-          <div className="relative flex-1">
+        <form onSubmit={findPages} className="flex flex-wrap gap-2">
+          <div className="relative min-w-60 flex-1">
             <Link2 className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              placeholder="Or add a web page, e.g. https://yoursite.com/pricing"
+              placeholder="Or add a website, e.g. https://yoursite.com"
               className="pl-8"
-              aria-label="Web page address"
+              aria-label="Website address"
             />
           </div>
-          <Button type="submit" disabled={!url.trim() || addUrl.isPending}>
-            {addUrl.isPending ? <Loader2 className="animate-spin" /> : <Plus />} Add URL
+          <Button type="submit" disabled={!typed || busy}>
+            {find.isPending ? <Loader2 className="animate-spin" /> : <Globe />} Analyze website
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!typed || busy}
+            onClick={() => addUrl.mutate(address, { onSuccess: () => setUrl('') })}
+          >
+            {addUrl.isPending ? <Loader2 className="animate-spin" /> : <Plus />} Only this page
           </Button>
         </form>
+        {find.isPending && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Looking for the pages of this website…
+          </p>
+        )}
+        {find.data && (
+          <SitePages
+            key={find.submittedAt}
+            site={find.data}
+            onClose={() => {
+              find.reset()
+              setUrl('')
+            }}
+          />
+        )}
       </CardContent>
     </Card>
   )
@@ -154,14 +170,111 @@ function SourcesCard() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {list.map((s) => (
-                <SourceRow key={s.id} source={s} />
-              ))}
+              {groupSources(list).map((g) =>
+                g.site ? <SiteRows key={g.key} group={g} /> : <SourceRow key={g.key} source={g.sources[0]} />,
+              )}
             </TableBody>
           </Table>
         )}
       </CardContent>
     </Card>
+  )
+}
+
+/** A website as one row; its pages open under it. */
+function SiteRows({ group }: { group: SourceGroup }) {
+  const [open, setOpen] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [deleted, setDeleted] = useState(0)
+  const [deleting, setDeleting] = useState(0) // how many when it started
+  const del = useDeleteSources(setDeleted)
+  const again = useAddUrls()
+
+  const pages = group.sources
+  const reading = pages.filter((s) => s.status === 'processing').length
+  const failed = pages.filter((s) => s.status === 'failed')
+
+  return (
+    <>
+      <TableRow>
+        <TableCell className="max-w-[420px]">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="flex max-w-full items-center gap-2 text-left"
+          >
+            <Globe className="size-4 shrink-0 text-muted-foreground" />
+            <span className="truncate font-medium">{group.label}</span>
+            <span className="shrink-0 text-muted-foreground">{pages.length} pages</span>
+            <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground', open && 'rotate-90')} />
+          </button>
+        </TableCell>
+        <TableCell>
+          <TypeBadge type="web" />
+        </TableCell>
+        <TableCell>
+          {reading > 0 ? (
+            <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" /> {pages.length - reading} of {pages.length} read
+            </span>
+          ) : failed.length > 0 ? (
+            <span className="inline-flex items-center gap-1.5 text-sm text-amber-700">
+              {failed.length} could not be read
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={again.isPending}
+                onClick={() => again.mutate(failed.flatMap((s) => (s.url ? [s.url] : [])))}
+              >
+                <RotateCw /> Try again
+              </Button>
+            </span>
+          ) : (
+            <StatusBadge status="ready" />
+          )}
+        </TableCell>
+        <TableCell className="text-right tabular-nums">
+          {pages.reduce((sum, s) => sum + s.chunk_count, 0)}
+        </TableCell>
+        <TableCell className="text-muted-foreground">{shortDate(pages[0].created_at)}</TableCell>
+        <TableCell className="text-right">
+          {del.isPending ? (
+            <span role="status" className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" /> Deleting {deleted} of {deleting}
+            </span>
+          ) : confirming ? (
+            <div className="flex justify-end gap-1">
+              <Button
+                size="xs"
+                variant="destructive"
+                onClick={() => {
+                  setDeleted(0)
+                  setDeleting(pages.length)
+                  setConfirming(false)
+                  del.mutate(pages.map((s) => s.id))
+                }}
+              >
+                Delete all {pages.length} pages
+              </Button>
+              <Button size="xs" variant="ghost" onClick={() => setConfirming(false)}>
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Delete all pages of ${group.label}`}
+              onClick={() => setConfirming(true)}
+            >
+              <Trash2 />
+            </Button>
+          )}
+        </TableCell>
+      </TableRow>
+      {open && pages.map((s) => <SourceRow key={s.id} source={s} />)}
+    </>
   )
 }
 

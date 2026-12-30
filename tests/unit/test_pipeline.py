@@ -4,6 +4,7 @@ from datetime import timedelta
 import pytest
 
 from app.core.errors import IngestionError, NotFound
+from app.services.ingestion.loaders import Line
 from app.services.ingestion.pipeline import MAX_FILE_BYTES, IngestionService
 from tests.factories import FakeSourceRepo, FakeVectorStore, make_pdf
 
@@ -140,3 +141,71 @@ def test_older_upload_finishing_last_does_not_remove_the_newer(service, repo, ve
     run(service.process_file(first, PDF))
     assert list(repo.items) == [second.id]
     assert vectors.ids_for(first.id) == [] and vectors.ids_for(second.id)
+
+
+# ---------- many pages of a website ----------
+
+@pytest.fixture
+def no_waiting(monkeypatch):
+    monkeypatch.setattr("app.services.ingestion.pipeline.SITE_PAUSE_SECONDS", 0)
+    monkeypatch.setattr("app.services.ingestion.pipeline.RETRY_SECONDS", 0)
+
+
+def fake_site(monkeypatch, answer):
+    asked = []
+
+    async def fetch(url):
+        asked.append(url)
+        return answer(url, asked.count(url))
+    monkeypatch.setattr("app.services.ingestion.pipeline.fetch_url", fetch)
+    return asked
+
+
+def test_many_pages_one_bad_page_does_not_stop_the_rest(service, repo, monkeypatch, no_waiting):
+    def answer(url, _):
+        if url.endswith("3"):
+            raise IngestionError("The page returned HTTP 404.", status=404)
+        return "Title", [Line("Some text", 1)]
+    asked = fake_site(monkeypatch, answer)
+    urls = [f"https://acme.test/{n}" for n in range(8)]
+    sources = run(service.create_url_sources("a@b.test", [*urls, urls[0]]))
+    run(service.process_urls(sources))
+    assert sorted(asked) == urls
+    assert {s.owner for s in repo.items.values()} == {"a@b.test"}
+    assert [s.status for s in repo.items.values()] == [
+        "failed" if u.endswith("3") else "ready" for u in urls]
+
+
+def test_a_busy_site_is_tried_once_more(service, repo, monkeypatch, no_waiting):
+    def answer(url, attempt):
+        if attempt == 1:
+            raise IngestionError("The page returned HTTP 429.", status=429)
+        return None, [Line("Some text", 1)]
+    asked = fake_site(monkeypatch, answer)
+    run(service.process_urls(run(service.create_url_sources(None, ["https://acme.test/"]))))
+    assert len(asked) == 2 and [s.status for s in repo.items.values()] == ["ready"]
+
+
+def test_pages_deleted_while_waiting_are_not_read(service, repo, monkeypatch, no_waiting):
+    asked = fake_site(monkeypatch, lambda *_: (None, [Line("Some text", 1)]))
+    sources = run(service.create_url_sources(None, ["https://acme.test/1", "https://acme.test/2"]))
+    run(repo.delete(sources[0].id))
+    run(service.process_urls(sources))
+    assert asked == ["https://acme.test/2"]
+
+
+def test_adding_again_replaces_only_my_failed_pages(service, repo):
+    url = "https://acme.test/1"
+    for owner in (None, "a@b.test"):
+        source = run(service.create_url_source(owner, url))
+        run(repo.set_status(source.id, "failed"))
+    run(service.create_url_sources(None, [url]))
+    assert sorted((s.owner or "", s.status) for s in repo.items.values()) == [
+        ("", "processing"), ("a@b.test", "failed")]
+
+
+def test_a_nearly_empty_web_page_gets_a_note(service, repo, monkeypatch, no_waiting):
+    fake_site(monkeypatch, lambda *_: (None, [Line("Loading", 1)]))
+    source = run(service.create_url_source(None, "https://acme.test/"))
+    run(service.process_url(source))
+    assert "JavaScript" in repo.items[source.id].notice

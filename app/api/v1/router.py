@@ -5,7 +5,7 @@
 
 from fastapi import APIRouter
 
-from app.api.v1 import auth, chat, graph, health, leads, sources
+from app.api.v1 import answers, auth, chat, graph, health, leads, settings, sources
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(health.admin_router)
@@ -14,3 +14,5 @@ api_router.include_router(sources.router)
 api_router.include_router(chat.router)
 api_router.include_router(leads.router)
 api_router.include_router(graph.router)
+api_router.include_router(answers.router)
+api_router.include_router(settings.router)

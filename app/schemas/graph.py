@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints
 
 TOPIC_TYPES = ("topic", "person", "organization", "product", "place", "date", "money")
 TopicType = Literal["topic", "person", "organization", "product", "place", "date", "money"]
@@ -32,6 +32,7 @@ class GraphNode(BaseModel):
     name: str
     type: TopicType
     mentions: int
+    named: bool = False  # the answer names it (only set by POST /graph/answer)
 
 
 class GraphEdge(BaseModel):
@@ -44,6 +45,14 @@ class Graph(BaseModel):
     nodes: list[GraphNode]
     edges: list[GraphEdge]
     total_nodes: int  # may be more than `nodes`: only the best connected are sent
+
+
+class AnswerGraphRequest(BaseModel):
+    """A chat answer and the ids of the passages it cites."""
+
+    passages: list[Annotated[str, StringConstraints(max_length=200)]] = Field(min_length=1,
+                                                                              max_length=50)
+    answer: str = Field(default="", max_length=20_000)
 
 
 class SourceGraph(BaseModel):

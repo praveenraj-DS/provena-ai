@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -7,7 +8,8 @@ from pydantic import (
 from app.schemas.sources import ChunkMetadata, SourceType
 
 # smalltalk: greetings, thanks, "what can you do" - answered without sources.
-Intent = Literal["question", "buying", "smalltalk"]
+# general: answered from general knowledge, because the person has no documents yet.
+Intent = Literal["question", "buying", "smalltalk", "general"]
 
 
 class Citation(BaseModel):
@@ -20,12 +22,15 @@ class Citation(BaseModel):
     url: str | None = None
     # The exact chunk text the answer used, so the UI can show it on click.
     snippet: str | None = None
+    passage: str | None = None  # its id, to look up the topics in it (POST /graph/answer)
 
     @computed_field
     @property
     def label(self) -> str:
         if self.url:
             return self.url
+        if self.source_type == "quick":
+            return f"Quick answer · {self.doc_name}"
         parts = [self.doc_name]
         if self.source_type == "pptx":
             return " · ".join([*parts, f"slide {self.page}"])
@@ -55,10 +60,12 @@ class ChatRequest(BaseModel):
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
                                               max_length=2000)]
     # Only search these sources. Omitted means all sources.
-    source_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
+    source_ids: list[str] | None = Field(default=None, min_length=1, max_length=1000)
     # The conversation so far, oldest first, so "how much is it?" makes sense.
-    # Used for this answer only: never stored, and never used as a source.
+    # Only helps to understand the question: never used as a source.
     history: list[ChatTurn] = Field(default_factory=list, max_length=10)
+    # The saved chat this belongs to. Omitted: a new one is started.
+    chat_id: Annotated[str, StringConstraints(max_length=64)] | None = None
 
 
 class StarterQuestions(BaseModel):
@@ -81,6 +88,24 @@ class ChatResponse(ChatAnswer):
     """What POST /chat returns: the answer plus a hint for the lead form."""
 
     intent: Intent = "question"
+    chat_id: str | None = None  # the chat it was saved in; None if saving failed
+
+
+class SavedTurn(BaseModel):
+    """One question and its answer, in a saved chat."""
+
+    question: str
+    reply: ChatResponse
+
+
+class ChatSummary(BaseModel):
+    id: str
+    title: str
+    updated_at: datetime
+
+
+class SavedChat(ChatSummary):
+    turns: list[SavedTurn]
 
 
 class RetrievedChunk(BaseModel):
@@ -90,6 +115,12 @@ class RetrievedChunk(BaseModel):
     score: float
     text: str
     metadata: ChunkMetadata
+
+
+class GeneralAnswer(BaseModel):
+    """The JSON the model must return when there are no documents to answer from."""
+
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class LLMAnswer(BaseModel):

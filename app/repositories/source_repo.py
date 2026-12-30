@@ -31,6 +31,9 @@ class SourceRepository:
     async def insert(self, source: Source) -> None:
         await self._col.insert_one(_to_doc(source))
 
+    async def insert_many(self, sources: list[Source]) -> None:
+        await self._col.insert_many([_to_doc(s) for s in sources])
+
     async def get(self, source_id: str) -> Source | None:
         doc = await self._col.find_one({"_id": source_id})
         return _from_doc(doc) if doc else None
@@ -39,8 +42,14 @@ class SourceRepository:
         cursor = self._col.find({"owner": owner, "doc_name": doc_name})
         return [_from_doc(d) async for d in cursor]
 
+    async def failed(self, owner: str | None, doc_names: list[str]) -> list[Source]:
+        cursor = self._col.find({"owner": owner, "status": "failed", "doc_name": {"$in": doc_names}})
+        return [_from_doc(d) async for d in cursor]
+
     async def ids(self, owner: str | None) -> list[str]:
-        return [d["_id"] async for d in self._col.find({"owner": owner}, {"_id": 1})]
+        """This person's documents that can be searched."""
+        cursor = self._col.find({"owner": owner, "status": "ready"}, {"_id": 1})
+        return [d["_id"] async for d in cursor]
 
     async def everyones_ids(self) -> list[str]:
         """For clean-up only: never show these to anyone."""

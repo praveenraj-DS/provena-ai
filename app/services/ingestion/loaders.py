@@ -35,7 +35,7 @@ from pptx import Presentation
 from pypdf import PdfReader
 
 from app.core.errors import IngestionError
-from app.services.ingestion import ocr
+from app.services.ingestion import ocr, shop
 
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 FETCH_TIMEOUT_SECONDS = 15.0
@@ -414,12 +414,16 @@ def html_to_lines(html: str | bytes, encoding: str | None = None) -> tuple[str |
     else:
         soup = BeautifulSoup(html, "lxml")
     title = _clean(soup.title.get_text()) if soup.title else None
-    for tag in soup(_NOISE_TAGS):
+    prices = shop.price_lines(soup, title)  # they are in the scripts removed next
+    for tag in [*soup(_NOISE_TAGS), *soup.select(shop.SHOP_NOISE)]:
         tag.decompose()
     for tag in soup("header"):
         # The site's banner is noise; an article's header holds its heading.
         if not tag.find_parent(["article", "main", "section"]):
             tag.decompose()
+    shop.drop_empty_reviews(soup)
+    shop.mark_old_prices(soup)
+    shop.join_cards(soup)
 
     for tag in soup.find_all(True):
         if tag.name == "br":
@@ -437,8 +441,10 @@ def html_to_lines(html: str | bytes, encoding: str | None = None) -> tuple[str |
             tag.append(_BREAK)
         elif isinstance(tag.previous_sibling, Tag):
             tag.insert_before(" ")  # <span>Pro</span><span>$49</span>
-    texts = [_clean(t).strip("| ") for t in soup.get_text().split(_BREAK)]
-    lines = [Line(t, n) for n, t in enumerate((t for t in texts if t), start=1)]
+    texts = [t for t in (_clean(t).strip("| ") for t in soup.get_text().split(_BREAK)) if t]
+    at = 1 if title and texts and texts[0] == title else 0
+    texts[at:at] = prices
+    lines = [Line(t, n) for n, t in enumerate(texts, start=1)]
     return title or None, lines
 
 
@@ -490,11 +496,19 @@ def _is_ip(host: str) -> bool:
         return False
 
 
-async def fetch_url(
-    url: str, *, transport: httpx.AsyncBaseTransport | None = None,
+@dataclass(frozen=True)
+class Download:
+    url: str  # after redirects
+    content_type: str
+    body: bytes
+    encoding: str | None
+
+
+async def download(
+    url: str, *, only: tuple[str, ...] = (), transport: httpx.AsyncBaseTransport | None = None,
     resolve: Resolver = resolve_host,
-) -> tuple[str | None, list[Line]]:
-    """Download one page (no crawling) and return its title and lines.
+) -> Download:
+    """Download one address; `only`: the content types to accept (empty: any).
 
     Redirects are followed by hand (up to MAX_REDIRECTS) so every hop is
     checked by check_public_url, not just the first address.
@@ -514,28 +528,34 @@ async def fetch_url(
                         url = urljoin(url, resp.headers["location"])
                         continue
                     if resp.status_code >= 400:
-                        raise IngestionError(f"The page returned HTTP {resp.status_code}.", url=url)
+                        raise IngestionError(f"The page returned HTTP {resp.status_code}.", url=url,
+                                             status=resp.status_code)
                     ctype = resp.headers.get("content-type", "")
-                    if "html" not in ctype and "text/plain" not in ctype:
+                    if only and not any(kind in ctype for kind in only):
                         raise IngestionError("The URL is not a web page.", url=url, content_type=ctype)
                     body = bytearray()
                     async for part in resp.aiter_bytes():
                         body.extend(part)
                         if len(body) > MAX_PAGE_BYTES:
                             raise IngestionError("The page is larger than 5 MB.", url=url)
-                    encoding = resp.charset_encoding
-                    break
-            else:
-                raise IngestionError("The page redirects too many times.", url=url)
+                    return Download(url, ctype, bytes(body), resp.charset_encoding)
+            raise IngestionError("The page redirects too many times.", url=url)
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
         raise IngestionError("The page could not be fetched.", url=url) from exc
 
-    if "html" in ctype:
+
+async def fetch_url(
+    url: str, *, transport: httpx.AsyncBaseTransport | None = None,
+    resolve: Resolver = resolve_host,
+) -> tuple[str | None, list[Line]]:
+    """Download one page (no crawling) and return its title and lines."""
+    page = await download(url, only=("html", "text/plain"), transport=transport, resolve=resolve)
+    if "html" in page.content_type:
         # Parsing is CPU work; keep it off the event loop.
-        title, lines = await asyncio.to_thread(html_to_lines, bytes(body), encoding)
+        title, lines = await asyncio.to_thread(html_to_lines, page.body, page.encoding)
     else:
-        title, lines = None, _plain_lines(bytes(body), encoding)
-    return title, _require_text(lines, url)
+        title, lines = None, _plain_lines(page.body, page.encoding)
+    return title, _require_text(lines, page.url)
 
 
 # ---------- dispatch by file extension ----------

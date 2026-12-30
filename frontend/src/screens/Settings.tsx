@@ -1,0 +1,151 @@
+import { Loader2 } from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
+
+import { PageHeader } from '@/components/Shell'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Textarea } from '@/components/ui/textarea'
+import { useAssistant, useSaveAssistant } from '@/hooks/queries'
+import type { AssistantSettings } from '@/lib/api'
+import { cn } from '@/lib/utils'
+
+const TONES: { id: AssistantSettings['tone']; label: string; example: string }[] = [
+  { id: 'friendly', label: 'Friendly', example: '“Yes, we do! Delivery takes 3 days.”' },
+  { id: 'formal', label: 'Formal', example: '“Yes. Delivery takes three days.”' },
+  { id: 'brief', label: 'Short', example: '“Yes, 3 days.”' },
+]
+const STARTERS = 4
+const MAX_INSTRUCTIONS = 1000
+
+/** How the assistant talks. Everyone signed in has their own settings. */
+export function SettingsScreen() {
+  const saved = useAssistant()
+  return (
+    <>
+      <PageHeader title="Settings" description="Choose how your assistant talks. This applies only to your own chats." />
+      {saved.data ? (
+        <SettingsForm saved={saved.data} />
+      ) : saved.isError ? (
+        <p className="text-sm text-destructive">{saved.error.message}</p>
+      ) : (
+        <Skeleton className="h-96 max-w-2xl" />
+      )}
+    </>
+  )
+}
+
+function SettingsForm({ saved }: { saved: AssistantSettings }) {
+  const save = useSaveAssistant()
+  const [form, setForm] = useState(saved)
+  const starters = Array.from({ length: STARTERS }, (_, i) => form.starter_questions[i] ?? '')
+  const filled = (s: AssistantSettings) => JSON.stringify({ ...s, starter_questions: s.starter_questions.filter((q) => q.trim()) })
+  const changed = filled(form) !== filled(saved)
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    save.mutate(form, { onSuccess: setForm })
+  }
+
+  return (
+    <Card className="max-w-2xl">
+      <CardContent>
+        <form onSubmit={submit} className="space-y-7">
+          <Field id="business" label="Business name" hint="The name your assistant speaks for.">
+            <Input
+              id="business"
+              value={form.business_name}
+              onChange={(e) => setForm({ ...form, business_name: e.target.value })}
+              placeholder="Green Leaf Store"
+              maxLength={80}
+            />
+          </Field>
+
+          <fieldset className="space-y-1.5">
+            <legend className="text-sm font-medium">Tone</legend>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {TONES.map((t) => (
+                <label
+                  key={t.id}
+                  className={cn(
+                    'cursor-pointer rounded-lg border p-3 has-focus-visible:ring-3 has-focus-visible:ring-ring/50',
+                    form.tone === t.id ? 'border-neutral-900 bg-neutral-50' : 'hover:border-neutral-400',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="tone"
+                    className="sr-only"
+                    checked={form.tone === t.id}
+                    onChange={() => setForm({ ...form, tone: t.id })}
+                  />
+                  <span className="block text-sm font-medium">{t.label}</span>
+                  <span className="block text-xs text-muted-foreground">{t.example}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <Field
+            id="starter-0"
+            label="Starter questions"
+            hint="Buttons shown when a new chat opens and you have documents. Leave them empty to get suggestions from your documents."
+          >
+            <div className="space-y-2">
+              {starters.map((q, i) => (
+                <Input
+                  key={i}
+                  id={`starter-${i}`}
+                  aria-label={`Starter question ${i + 1}`}
+                  value={q}
+                  onChange={(e) =>
+                    setForm({ ...form, starter_questions: starters.map((old, n) => (n === i ? e.target.value : old)) })
+                  }
+                  placeholder={i === 0 ? 'What are your delivery charges?' : `Question ${i + 1} (optional)`}
+                  maxLength={150}
+                />
+              ))}
+            </div>
+          </Field>
+
+          <Field
+            id="instructions"
+            label="Own instructions"
+            hint="What to mention or avoid. Your assistant still answers only from your documents and quick answers."
+          >
+            <Textarea
+              id="instructions"
+              value={form.instructions}
+              onChange={(e) => setForm({ ...form, instructions: e.target.value })}
+              placeholder="Always mention that delivery is free above ₹999."
+              maxLength={MAX_INSTRUCTIONS}
+              className="min-h-28"
+            />
+            <p className="text-right text-xs text-muted-foreground tabular-nums">
+              {form.instructions.length} / {MAX_INSTRUCTIONS}
+            </p>
+          </Field>
+
+          <div className="flex items-center gap-3">
+            <Button type="submit" disabled={!changed || save.isPending}>
+              {save.isPending && <Loader2 className="animate-spin" />} Save
+            </Button>
+            {changed && <span className="text-xs text-muted-foreground">You have unsaved changes.</span>}
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  )
+}
+
+function Field({ id, label, hint, children }: { id: string; label: string; hint: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+      <p className="text-xs text-muted-foreground">{hint}</p>
+    </div>
+  )
+}

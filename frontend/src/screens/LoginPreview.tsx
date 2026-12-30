@@ -24,6 +24,8 @@ export function LoginPreview() {
       {state === 'signed-in' ? (
         <Shell
           screen="home"
+          chatId={null}
+          onNewChat={() => {}}
           graph
           user={{ name: 'Test User', email: 'tester1@example.com' }}
           onSignOut={() => setIndex(0)}

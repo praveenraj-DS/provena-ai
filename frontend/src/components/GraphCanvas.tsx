@@ -7,6 +7,7 @@ interface CanvasNode {
   id: string
   name: string
   radius: number
+  named: boolean
   x?: number
   y?: number
 }
@@ -54,7 +55,7 @@ export default function GraphCanvas({
   const data = useMemo(
     () => ({
       nodes: graph.nodes.map(
-        (n): CanvasNode => ({ id: n.key, name: n.name, radius: 4 + Math.min(8, Math.sqrt(n.mentions) * 1.6) }),
+        (n): CanvasNode => ({ id: n.key, name: n.name, named: n.named, radius: 4 + Math.min(8, Math.sqrt(n.mentions) * 1.6) }),
       ),
       links: graph.edges.map((e): CanvasLink => ({ source: e.source, target: e.target, label: e.labels.join(', ') })),
     }),
@@ -102,7 +103,7 @@ export default function GraphCanvas({
     <div
       ref={box}
       role="img"
-      aria-label={`Graph of ${graph.nodes.length} topics and ${graph.edges.length} links. The list beside it has the same content.`}
+      aria-label={`Graph of ${graph.nodes.length} topics and ${graph.edges.length} links. The list next to it has the same content.`}
       className="absolute inset-0"
     >
       {size.width > 0 && (
@@ -113,6 +114,7 @@ export default function GraphCanvas({
           graphData={data}
           backgroundColor={SURFACE}
           cooldownTicks={120}
+          maxZoom={6} // or one or two topics would fill the whole box
           onEngineStop={() => {
             if (!fitted.current) force.current?.zoomToFit(400, 40)
             fitted.current = true
@@ -139,7 +141,7 @@ export default function GraphCanvas({
             const faded = selected !== null && !near.has(n.id)
             ctx.beginPath()
             ctx.arc(x, y, n.radius, 0, 2 * Math.PI)
-            ctx.fillStyle = n.id === selected ? SELECTED : faded ? FADED : NODE
+            ctx.fillStyle = n.id === selected ? SELECTED : faded ? FADED : n.named ? INK : NODE
             ctx.fill()
             ctx.lineWidth = 2 / scale
             ctx.strokeStyle = SURFACE

@@ -12,6 +12,7 @@ from app.services.chat_service import (
     NOT_FOUND_ANSWER, ChatService, build_messages, detect_intent, parse_answer,
     heading_matches, plan_lookup, smalltalk_reply,
 )
+from tests.factories import FakeSettingsRepo
 
 
 def chunk(n, text, score=0.5, **meta):
@@ -507,3 +508,31 @@ def test_labels_name_the_slide_or_the_sheet_and_row():
     r = parse_answer(ok("See S1.", ["S1", "S2"]), [slide, row])
     assert [c.label for c in r.citations] == ["d.pptx · slide 3", "p.xlsx · Prices · row 5"]
     assert r.answer == "See slide 3."
+
+
+# ---------- before any documents are added ----------
+
+
+class Owns:
+    def __init__(self, *ids):
+        self.found = list(ids)
+
+    async def ids(self, owner):
+        return self.found
+
+
+def test_without_documents_the_chat_answers_normally():
+    llm, search = FakeLLM("bad", json.dumps({"answer": "Paris."})), FakeSearch([chunk(0, "secret")])
+    history = [ChatTurn(question="Hi, I like France", answer="Nice!")]
+    r = asyncio.run(ChatService(search, llm, Owns(), Owns(), FakeSettingsRepo()).answer_for(None, "Its capital?", None, history))
+    assert (r.answer, r.intent, r.found, r.citations) == ("Paris.", "general", False, [])
+    assert search.queries == []
+    assert [m["role"] for m in llm.calls[-1]] == ["system", "user", "assistant", "user"]
+
+
+def test_with_documents_a_question_they_do_not_cover_is_not_answered_generally():
+    llm = FakeLLM()
+    service = ChatService(FakeSearch([]), llm, Owns("s"), Owns(), FakeSettingsRepo())
+    for picked in (None, ["someone-elses"]):
+        r = asyncio.run(service.answer_for(None, "What is the capital of France?", picked))
+        assert not r.found and r.intent == "question" and llm.calls == []

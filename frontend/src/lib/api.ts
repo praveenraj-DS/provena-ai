@@ -16,6 +16,14 @@ export interface Source {
   updated_at: string
 }
 
+/** The pages found on a website; nothing is added yet. */
+export interface SitePages {
+  host: string
+  pages: string[]
+  /** Can be more than are listed. */
+  total: number
+}
+
 export interface Citation {
   doc_name: string
   page: number | null
@@ -23,6 +31,8 @@ export interface Citation {
   line_end: number | null
   url: string | null
   snippet: string | null
+  /** Its passage id, to look up the topics in it. */
+  passage: string | null
   label: string
 }
 
@@ -30,12 +40,64 @@ export interface ChatResponse {
   answer: string
   citations: Citation[]
   found: boolean
-  intent: 'question' | 'buying' | 'smalltalk'
+  /** general: not from documents, because there are none yet. */
+  intent: 'question' | 'buying' | 'smalltalk' | 'general'
+  /** The chat it was saved in; null if saving failed. */
+  chat_id: string | null
+}
+
+export interface ChatSummary {
+  id: string
+  title: string
+  updated_at: string
+}
+
+export interface SavedChat extends ChatSummary {
+  turns: { question: string; reply: ChatResponse }[]
 }
 
 export interface ChatTurn {
   question: string
   answer: string
+}
+
+/** How the signed-in person's assistant talks. */
+export interface AssistantSettings {
+  business_name: string
+  tone: 'friendly' | 'formal' | 'brief'
+  starter_questions: string[]
+  instructions: string
+}
+
+/** A question the documents could not answer. */
+export interface MissingQuestion {
+  id: string
+  question: string
+  /** The question before it, for a follow-up that makes no sense alone. */
+  about: string | null
+  times: number
+  last_asked: string
+}
+
+export interface QuickAnswer {
+  id: string
+  question: string
+  answer: string
+  updated_at: string
+}
+
+export interface Answers {
+  missing: MissingQuestion[]
+  quick: QuickAnswer[]
+}
+
+export interface QuickAnswerInput {
+  /** The answer to change; absent for a new one. */
+  id?: string
+  question: string
+  answer: string
+  /** The missing question it answers, which then leaves the list. */
+  missing_id?: string
 }
 
 export interface Lead {
@@ -96,7 +158,7 @@ export interface GraphOverview {
 
 export interface Graph {
   /** Best connected first. */
-  nodes: { key: string; name: string; type: string; mentions: number }[]
+  nodes: { key: string; name: string; type: string; mentions: number; named: boolean }[]
   edges: { source: string; target: string; labels: string[] }[]
   total_nodes: number
 }
@@ -203,22 +265,45 @@ export const api = {
   },
   addUrl: (url: string) =>
     request<Source>('/api/v1/sources/url', { method: 'POST', body: JSON.stringify({ url }) }),
+  findPages: (url: string) =>
+    request<SitePages>('/api/v1/sources/site', { method: 'POST', body: JSON.stringify({ url }) }),
+  addUrls: (urls: string[]) =>
+    request<Source[]>('/api/v1/sources/urls', { method: 'POST', body: JSON.stringify({ urls }) }),
   deleteSource: (id: string) =>
     request<void>(`/api/v1/sources/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-  /** history: earlier turns, oldest first. sourceIds: only search these sources; omit for all. */
-  chat: (message: string, history: ChatTurn[], sourceIds?: string[]) =>
+  /** history: earlier turns, oldest first. chatId: null starts a new chat. sourceIds: omit for all. */
+  chat: (message: string, history: ChatTurn[], chatId: string | null, sourceIds?: string[]) =>
     request<ChatResponse>('/api/v1/chat', {
       method: 'POST',
       // Sends the admin key so the owner's own testing isn't rate-limited.
-      body: JSON.stringify({ message, history, source_ids: sourceIds }),
+      body: JSON.stringify({ message, history, chat_id: chatId, source_ids: sourceIds }),
     }),
-  starters: () => request<{ questions: string[] }>('/api/v1/chat/starters', { admin: false }),
+  listChats: () => request<ChatSummary[]>('/api/v1/chats'),
+  readChat: (id: string) => request<SavedChat>(`/api/v1/chats/${encodeURIComponent(id)}`),
+  deleteChat: (id: string) => request<void>(`/api/v1/chats/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  starters: () => request<{ questions: string[] }>('/api/v1/chat/starters'),
+
+  answers: () => request<Answers>('/api/v1/answers'),
+  saveAnswer: ({ id, ...body }: QuickAnswerInput) =>
+    request<QuickAnswer>(id ? `/api/v1/answers/${encodeURIComponent(id)}` : '/api/v1/answers', {
+      method: id ? 'PUT' : 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteAnswer: (id: string) => request<void>(`/api/v1/answers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  dismissQuestion: (id: string) =>
+    request<void>(`/api/v1/answers/missing/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  assistant: () => request<AssistantSettings>('/api/v1/settings'),
+  saveAssistant: (settings: AssistantSettings) =>
+    request<AssistantSettings>('/api/v1/settings', { method: 'PUT', body: JSON.stringify(settings) }),
 
   graphSources: () => request<GraphOverview>('/api/v1/graph/sources'),
   buildGraph: (id: string) =>
     request<GraphOverview>(`/api/v1/graph/sources/${encodeURIComponent(id)}/build`, { method: 'POST' }),
   graph: (sourceId: string | null) => request<Graph>(`/api/v1/graph${query({ source_id: sourceId })}`),
+  answerGraph: (passages: string[], answer: string) =>
+    request<Graph>('/api/v1/graph/answer', { method: 'POST', body: JSON.stringify({ passages, answer }) }),
   passages: (topic: string, other: string | null, sourceId: string | null) =>
     request<Passage[]>(`/api/v1/graph/passages${query({ topic, other, source_id: sourceId })}`),
 

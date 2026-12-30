@@ -3,7 +3,7 @@
 from fastapi import APIRouter, BackgroundTasks, Query, status
 
 from app.api.deps import AdminKey, Graphs, Owner
-from app.schemas.graph import Graph, GraphOverview, Passage
+from app.schemas.graph import AnswerGraphRequest, Graph, GraphOverview, Passage
 
 router = APIRouter(prefix="/graph", tags=["graph"], dependencies=[AdminKey])
 
@@ -17,6 +17,12 @@ async def graph_sources(owner: Owner, service: Graphs) -> GraphOverview:
 @router.get("")
 async def read_graph(owner: Owner, service: Graphs, source_id: str | None = None) -> Graph:
     return await service.read(owner, source_id)
+
+
+@router.post("/answer")
+async def read_answer_graph(body: AnswerGraphRequest, owner: Owner, service: Graphs) -> Graph:
+    """The topics behind a chat answer. A lookup only: it uses no AI request."""
+    return await service.behind_answer(owner, body.passages, body.answer)
 
 
 @router.get("/passages")

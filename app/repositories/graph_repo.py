@@ -75,18 +75,21 @@ class GraphRepository:
             await _delete(tx, [source_id])
         await neo4j.run(work, write=True)
 
-    async def read(self, source_ids: list[str], limit: int) -> Graph:
-        """The best connected topics of these sources, and the links among them."""
+    async def read(self, source_ids: list[str], limit: int,
+                   passages: list[str] | None = None) -> Graph:
+        """The best connected topics of these sources, and the links among them.
+        With `passages`, only the topics those mention."""
         async def work(tx):
             res = await tx.run(
                 """
-                MATCH (t:Topic)-[:IN]->(p:Passage) WHERE p.source_id IN $ids
+                MATCH (t:Topic)-[:IN]->(p:Passage)
+                WHERE p.source_id IN $ids AND ($passages IS NULL OR p.id IN $passages)
                 WITH t, count(p) AS mentions
                 OPTIONAL MATCH (t)-[l:LINK]-() WHERE l.source_id IN $ids
                 WITH t, mentions, count(l) AS links
                 ORDER BY links DESC, mentions DESC, t.key
                 RETURN t.key AS key, t.name AS name, t.type AS type, mentions
-                """, ids=source_ids)
+                """, ids=source_ids, passages=passages)
             nodes = [GraphNode(**r.data()) async for r in res]
             shown = nodes[:limit]
             res = await tx.run(

@@ -1,6 +1,7 @@
 """Test helpers: small files built in memory, and in-memory fakes for storage."""
 
 import io
+from datetime import datetime, timezone
 
 from docx import Document
 from openpyxl import Workbook
@@ -8,6 +9,10 @@ from pptx import Presentation
 from pptx.util import Inches
 
 from app.core.errors import RetrievalError
+from app.repositories.answer_repo import missing_id
+from app.repositories.chat_repo import title_for
+from app.schemas.assistant import AssistantSettings, MissingQuestion, QuickAnswer
+from app.schemas.chat import ChatSummary, SavedChat, SavedTurn
 from app.schemas.leads import Lead
 from app.schemas.sources import Chunk, Source, SourceStatus
 
@@ -113,6 +118,14 @@ class FakeSourceRepo:
     async def insert(self, source: Source) -> None:
         self.items[source.id] = source
 
+    async def insert_many(self, sources: list[Source]) -> None:
+        for source in sources:
+            await self.insert(source)
+
+    async def failed(self, owner: str | None, doc_names: list[str]) -> list[Source]:
+        return [s for s in self.items.values()
+                if s.owner == owner and s.status == "failed" and s.doc_name in doc_names]
+
     async def get(self, source_id: str) -> Source | None:
         return self.items.get(source_id)
 
@@ -120,7 +133,7 @@ class FakeSourceRepo:
         return [s for s in self.items.values() if s.owner == owner and s.doc_name == doc_name]
 
     async def ids(self, owner: str | None) -> list[str]:
-        return [s.id for s in await self.list(owner)]
+        return [s.id for s in await self.list(owner) if s.status == "ready"]
 
     async def everyones_ids(self) -> list[str]:
         return list(self.items)
@@ -167,6 +180,85 @@ class FakeLeadRepo:
         leads = [lead for (who, _), lead in self.items.items()
                  if who == owner and lead.score >= min_score]
         return sorted(leads, key=lambda lead: lead.created_at, reverse=True)
+
+
+class FakeChatRepo:
+    """Same rules as ChatRepository, in memory."""
+
+    def __init__(self) -> None:
+        self.items: dict[tuple[str | None, str], SavedChat] = {}  # by owner and id
+
+    async def save(self, owner: str | None, chat_id: str | None, turn: SavedTurn) -> str:
+        now = datetime.now(timezone.utc)
+        turn = turn.model_copy(deep=True)
+        if chat := self.items.get((owner, chat_id)):
+            chat.turns.append(turn)
+            chat.updated_at = now
+            return chat.id
+        new = SavedChat(id=f"chat{len(self.items)}", title=title_for(turn.question),
+                        updated_at=now, turns=[turn])
+        self.items[owner, new.id] = new
+        return new.id
+
+    async def list(self, owner: str | None) -> list[ChatSummary]:
+        mine = [ChatSummary(**c.model_dump()) for (who, _), c in self.items.items() if who == owner]
+        return sorted(mine, key=lambda c: c.updated_at, reverse=True)
+
+    async def get(self, owner: str | None, chat_id: str) -> SavedChat | None:
+        return self.items.get((owner, chat_id))
+
+    async def delete(self, owner: str | None, chat_id: str) -> bool:
+        return self.items.pop((owner, chat_id), None) is not None
+
+
+class FakeSettingsRepo:
+    def __init__(self) -> None:
+        self.items: dict[str | None, AssistantSettings] = {}
+
+    async def get(self, owner: str | None) -> AssistantSettings:
+        return self.items.get(owner, AssistantSettings())
+
+    async def save(self, owner: str | None, settings: AssistantSettings) -> None:
+        self.items[owner] = settings
+
+
+class FakeMissingRepo:
+    """Same rules as MissingRepository, in memory."""
+
+    def __init__(self) -> None:
+        self.items: dict[tuple[str | None, str], MissingQuestion] = {}  # by owner and id
+
+    async def add(self, owner: str | None, key: str, question: str, about: str | None) -> None:
+        qid = missing_id(owner, key)
+        old = self.items.get((owner, qid))
+        self.items[owner, qid] = MissingQuestion(
+            id=qid, question=question, about=about, times=old.times + 1 if old else 1,
+            last_asked=datetime.now(timezone.utc))
+
+    async def list(self, owner: str | None) -> list[MissingQuestion]:
+        mine = [q for (who, _), q in self.items.items() if who == owner]
+        return sorted(mine, key=lambda q: (q.times, q.last_asked), reverse=True)
+
+    async def delete(self, owner: str | None, question_id: str) -> bool:
+        return self.items.pop((owner, question_id), None) is not None
+
+
+class FakeQuickRepo:
+    def __init__(self) -> None:
+        self.items: dict[tuple[str | None, str], QuickAnswer] = {}  # by owner and id
+
+    async def save(self, owner: str | None, answer: QuickAnswer) -> None:
+        self.items[owner, answer.id] = answer
+
+    async def list(self, owner: str | None) -> list[QuickAnswer]:
+        mine = [a for (who, _), a in self.items.items() if who == owner]
+        return sorted(mine, key=lambda a: a.updated_at, reverse=True)
+
+    async def ids(self, owner: str | None) -> list[str]:
+        return [a.id for a in await self.list(owner)]
+
+    async def delete(self, owner: str | None, answer_id: str) -> bool:
+        return self.items.pop((owner, answer_id), None) is not None
 
 
 class FakeVectorStore:

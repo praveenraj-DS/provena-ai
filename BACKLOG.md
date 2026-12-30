@@ -9,16 +9,21 @@ Enhancements are discussed and agreed here before any code is written.
 
 - **Private spaces.** Each signed-in person has their own documents, chat, graph and leads.
   Status: live since 2026-12-30.
+- **Chat page, saved chats, topics beside answers, general answers until a document is added.** Status: live since 2026-12-30.
+- **Add a whole website** (moved up from Step 3): choose its pages, keep products with their sizes and
+  prices. Status: live since 2026-12-30.
+- **Settings page** (moved up from Step 3): business name, tone, starter questions, own instructions,
+  for each person. Status: live since 2026-12-30.
+- **Missing answers and quick answers** (from Step 2). Status: live since 2026-12-30.
 - **Step 1, better chat.** Status: live since 2026-12-30.
   - Follow-up questions: "and how much does it cost?" is understood from the questions before it.
   - Starter questions: visitors see what they can ask (`STARTER_QUESTIONS`).
   - More file types: Excel, PowerPoint and text files.
 
 ## Next (one step at a time, each agreed before it starts)
-- **Step 2, find and fix gaps:** missing-answers report, quick answers, "Needs you" list on Home.
-  Save only the questions that could not be answered, delete them after a set time, tell visitors.
-- **Step 3, ready for any business:** assistant settings page (tone, instructions, business name,
-  starter questions), add a whole website, document health check.
+- **Step 2, what is left:** "Needs you" list on Home. Before website visitors return: tell them that
+  unanswered questions are kept for 90 days.
+- **Step 3, ready for any business:** document health check.
 
 ## Later
 - Keep web pages up to date, lead emails, draft replies to leads, chat page with its own link,

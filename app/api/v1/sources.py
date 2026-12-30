@@ -9,8 +9,9 @@ from fastapi import APIRouter, BackgroundTasks, UploadFile, status
 
 from app.api.deps import AdminKey, Ingestion, Owner
 from app.core.errors import IngestionError
-from app.schemas.sources import Source, UrlSourceRequest
+from app.schemas.sources import SitePages, Source, UrlSourceRequest, UrlSourcesRequest
 from app.services.ingestion.pipeline import MAX_FILE_BYTES
+from app.services.ingestion.site import find_pages
 
 router = APIRouter(prefix="/sources", tags=["sources"], dependencies=[AdminKey])
 
@@ -35,6 +36,20 @@ async def add_url_source(body: UrlSourceRequest, owner: Owner, service: Ingestio
     source = await service.create_url_source(owner, str(body.url))
     tasks.add_task(service.process_url, source)
     return source
+
+
+@router.post("/site")
+async def find_site_pages(body: UrlSourceRequest) -> SitePages:
+    """The pages of a website, to choose from. Stores nothing."""
+    return await find_pages(str(body.url))
+
+
+@router.post("/urls", status_code=status.HTTP_202_ACCEPTED)
+async def add_url_sources(body: UrlSourcesRequest, owner: Owner, service: Ingestion,
+                          tasks: BackgroundTasks) -> list[Source]:
+    sources = await service.create_url_sources(owner, [str(url) for url in body.urls])
+    tasks.add_task(service.process_urls, sources)
+    return sources
 
 
 @router.get("")

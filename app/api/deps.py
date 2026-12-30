@@ -18,10 +18,14 @@ from app.clients.groq import GroqLLM
 from app.clients.mongo import get_db
 from app.clients.pinecone import get_index
 from app.core.security import require_admin
+from app.repositories.answer_repo import MissingRepository, QuickAnswerRepository
+from app.repositories.chat_repo import ChatRepository
 from app.repositories.graph_repo import GraphRepository
 from app.repositories.lead_repo import LeadRepository
+from app.repositories.settings_repo import SettingsRepository
 from app.repositories.source_repo import SourceRepository
 from app.repositories.vector_store import VectorStore
+from app.services.answer_service import AnswerService
 from app.services.chat_service import ChatService
 from app.services.graph_service import GraphService
 from app.services.ingestion.pipeline import IngestionService
@@ -47,10 +51,32 @@ Ingestion = Annotated[IngestionService, Depends(get_ingestion_service)]
 
 
 def get_chat_service(db: Database) -> ChatService:
-    return ChatService(VectorStore(get_index), GroqLLM(), SourceRepository(db))
+    return ChatService(VectorStore(get_index), GroqLLM(), SourceRepository(db),
+                       QuickAnswerRepository(db), SettingsRepository(db))
 
 
 Chat = Annotated[ChatService, Depends(get_chat_service)]
+
+
+def get_chat_repository(db: Database) -> ChatRepository:
+    return ChatRepository(db)
+
+
+Chats = Annotated[ChatRepository, Depends(get_chat_repository)]
+
+
+def get_answer_service(db: Database) -> AnswerService:
+    return AnswerService(MissingRepository(db), QuickAnswerRepository(db), VectorStore(get_index))
+
+
+Answering = Annotated[AnswerService, Depends(get_answer_service)]
+
+
+def get_settings_repository(db: Database) -> SettingsRepository:
+    return SettingsRepository(db)
+
+
+AssistantStore = Annotated[SettingsRepository, Depends(get_settings_repository)]
 
 
 def get_lead_service(db: Database) -> LeadService:

@@ -11,6 +11,9 @@ from app.core.errors import PayloadTooLarge
 
 UPLOAD_PATH = "/api/v1/sources/upload"
 MAX_JSON_BYTES = 64 * 1024
+# Hundreds of web addresses, which are long in some languages.
+URLS_PATH = "/api/v1/sources/urls"
+MAX_URLS_BYTES = 512 * 1024
 # The 10 MB file limit plus room for the multipart wrapping around it.
 MAX_UPLOAD_BYTES = 11 * 1024 * 1024
 
@@ -23,7 +26,8 @@ class BodyLimitMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        limit = MAX_UPLOAD_BYTES if scope["path"] == UPLOAD_PATH else MAX_JSON_BYTES
+        limit = {UPLOAD_PATH: MAX_UPLOAD_BYTES, URLS_PATH: MAX_URLS_BYTES}.get(
+            scope["path"], MAX_JSON_BYTES)
 
         declared = dict(scope["headers"]).get(b"content-length", b"")
         if declared.isdigit() and int(declared) > limit:

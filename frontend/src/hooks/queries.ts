@@ -1,12 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 
 export const keys = {
   sources: ['sources'] as const,
   leads: (minScore: number) => ['leads', minScore] as const,
   starters: ['starters'] as const,
+  chats: ['chats'] as const,
+  answers: ['answers'] as const,
+  assistant: ['assistant'] as const,
   health: ['health'] as const,
   graph: ['graph'] as const, // every graph query starts with this
   graphSources: ['graph', 'sources'] as const,
@@ -40,6 +43,92 @@ export function useHealth() {
 
 export function useStarters() {
   return useQuery({ queryKey: keys.starters, queryFn: api.starters, staleTime: Infinity })
+}
+
+export function useChats() {
+  return useQuery({ queryKey: keys.chats, queryFn: api.listChats })
+}
+
+/** A saved chat, read once when it is opened. */
+export function useSavedChat(id: string | null) {
+  return useQuery({
+    queryKey: ['chat', id],
+    queryFn: () => api.readChat(id!),
+    enabled: id !== null,
+    gcTime: 0, // it grows while in use, so never open an old copy
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+}
+
+export function useDeleteChat() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.deleteChat,
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.chats }),
+    onError,
+  })
+}
+
+export function useAnswers() {
+  return useQuery({ queryKey: keys.answers, queryFn: api.answers })
+}
+
+export function useSaveAnswer() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.saveAnswer,
+    onSuccess: () => {
+      toast.success('Saved. The chat can use it in a few seconds.')
+      return qc.invalidateQueries({ queryKey: keys.answers })
+    },
+    onError,
+  })
+}
+
+export function useDeleteAnswer() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.deleteAnswer,
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.answers }),
+    onError,
+  })
+}
+
+export function useDismissQuestion() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.dismissQuestion,
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.answers }),
+    onError,
+  })
+}
+
+export function useAssistant() {
+  // Not read again while the form is open, or it would compare with someone's half-typed text.
+  return useQuery({ queryKey: keys.assistant, queryFn: api.assistant, refetchOnWindowFocus: false })
+}
+
+export function useSaveAssistant() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.saveAssistant,
+    onSuccess: (saved) => {
+      toast.success('Settings saved')
+      qc.setQueryData(keys.assistant, saved)
+      qc.invalidateQueries({ queryKey: keys.starters })
+    },
+    onError,
+  })
+}
+
+/** The topics behind one answer. Uses no AI request. */
+export function useAnswerGraph(passages: string[], answer: string) {
+  return useQuery({
+    queryKey: [...keys.graph, 'answer', passages, answer],
+    queryFn: () => api.answerGraph(passages, answer),
+    staleTime: Infinity, // only changes after a build, which refreshes it
+  })
 }
 
 export function useGraphSources() {
@@ -99,6 +188,54 @@ export function useAddUrl() {
     mutationFn: api.addUrl,
     onSuccess: () => {
       toast.success('Fetching page')
+      qc.invalidateQueries({ queryKey: keys.sources })
+    },
+    onError,
+  })
+}
+
+export function useFindPages() {
+  return useMutation({ mutationFn: api.findPages, onError })
+}
+
+export function useAddUrls() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.addUrls,
+    onSuccess: (added) => {
+      toast.success(added.length === 1 ? 'Reading 1 page' : `Reading ${added.length} pages`)
+      qc.invalidateQueries({ queryKey: keys.sources })
+    },
+    onError,
+  })
+}
+
+/** Delete all pages of a website, a few at a time. `onProgress`: how many are done. */
+export function useDeleteSources(onProgress: (done: number) => void) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (ids: string[]) => {
+      const waiting = [...ids]
+      let done = 0
+      async function worker() {
+        for (let id = waiting.shift(); id; id = waiting.shift()) {
+          try {
+            await api.deleteSource(id)
+          } catch (err) {
+            // Already gone is fine; anything else stops the rest.
+            if (!(err instanceof ApiError && err.status === 404)) {
+              waiting.length = 0
+              throw err
+            }
+          }
+          onProgress(++done)
+        }
+      }
+      await Promise.all(Array.from({ length: 4 }, worker))
+    },
+    onSuccess: () => toast.success('Website deleted'),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: keys.graph })
       qc.invalidateQueries({ queryKey: keys.sources })
     },
     onError,

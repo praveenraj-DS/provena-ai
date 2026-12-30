@@ -37,11 +37,16 @@ header `X-Admin-Key: <ADMIN_API_KEY>`. `GET /health` shows whether MongoDB is re
 
 ### Console screens
 
+- **Chat**: ask about your documents; click a citation to see the exact source text. Chats are saved
+  for the person who asked and listed in the sidebar until they delete them. **Show topics** opens the
+  part of the graph behind an answer. Before someone adds a document they get general answers, marked as
+  such, and a prompt to upload one.
 - **Home**: sources ready, leads this week, hot leads, recent activity.
-- **Knowledge**: upload PDF, Word, Excel, PowerPoint, CSV, text (TXT/MD) or an image (PNG/JPG/WEBP), or add a URL, watch status live, delete; test the assistant
-  with clickable citations that show the exact source text.
+- **Knowledge**: upload PDF, Word, Excel, PowerPoint, CSV, text (TXT/MD) or an image (PNG/JPG/WEBP), or add a web page or a whole website, watch status live, delete.
+- **Answers**: questions the documents could not answer, most asked first, and the quick answers typed for them.
 - **Graph** (optional): topics in the documents and their links; click one to see the text behind it.
 - **Leads**: search, "Hot only" filter (score 60+), CSV export, details panel.
+- **Settings**: business name, tone, starter questions and own instructions, for each person.
 
 ### Leads in the chat
 
@@ -68,8 +73,8 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 | `GOOGLE_CLIENT_ID` | (empty) | Turns on "Sign in with Google" for the console |
 | `ADMIN_EMAILS` | (empty) | Who may sign in with Google, separated by commas |
 | `SESSION_SECRET` | (random) | Signs console sessions, 32+ characters. If empty, a restart signs everyone out |
-| `BUSINESS_NAME` | our company | Name the assistant speaks for |
-| `STARTER_QUESTIONS` | (empty) | Up to 4 example questions shown as buttons before the first message, separated by `\|` |
+| `BUSINESS_NAME` | our company | Name the assistant speaks for, until someone sets their own in **Settings** |
+| `STARTER_QUESTIONS` | (empty) | Up to 4 example questions shown as buttons before the first message, separated by `\|`, until someone sets their own in **Settings** |
 | `RETRIEVAL_MIN_SCORE` | 0.15 | Passages below this match score are ignored |
 | `RETRIEVAL_EXPAND_TOP` / `_BEFORE` / `_AFTER` | 2 / 1 / 3 | For the best matches, also send the model the chunks just before and after them, so a question about a section sees the whole section |
 | `CORS_ORIGINS` | `[]` | Websites allowed to use the widget, e.g. `["https://www.example.com"]` or `https://a.com, https://b.com` |
@@ -90,14 +95,15 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 Approved addresses must be Gmail or Google Workspace accounts. The admin key keeps working as a backup.
 
 **Everyone has their own space.** Each person sees, chats with and deletes only their own documents,
-graph and leads. The **first** address in `ADMIN_EMAILS` and the admin key share the main account, so
+graph, leads, quick answers and settings. The **first** address in `ADMIN_EMAILS` and the admin key share the main account, so
 keep that address first. Removing an address ends its access but keeps its documents. Whoever runs the
 server can still read everything in the databases, and all spaces share the daily AI allowance.
 
 ### Knowledge graph (optional)
 The **Graph** screen shows the topics in your documents and how they are linked. Click a topic or a
-link to see the text it came from. Chat does not use the graph, and works without it. The screen stays
-hidden until the settings below are filled in.
+link to see the text it came from. In the chat, **Show topics** opens the topics in the passages an
+answer cites (no AI request). Answers are not written from the graph, and chat works without it. Both
+stay hidden until the settings below are filled in.
 Every link is backed by words from the document, shown highlighted. "Mentioned with" means the text
 names both but does not say how they are related.
 
@@ -117,7 +123,7 @@ use; nothing is lost, because the graph can be rebuilt from the documents.
   on every request, so removing an email (and restarting) ends its access.
 - Chat and leads need a sign-in too. The server decides whose data a request may use from the sign-in,
   never from what the browser asks for; other people's sources answer `404`.
-- Request bodies are capped before they are read: 64 KB, or 11 MB for uploads.
+- Request bodies are capped before they are read: 64 KB, 512 KB for a list of web pages, or 11 MB for uploads.
 - The API docs (`/docs`) are available locally and switched off when `APP_ENV=production`.
 - Answers come only from your sources; the model's citations are checked against what was retrieved.
 - Adding a URL only fetches public internet addresses: `localhost`, private networks and cloud
@@ -129,7 +135,15 @@ use; nothing is lost, because the graph can be rebuilt from the documents.
 
 ### Web pages you can add
 
-One public page per URL (no crawling, no login, no JavaScript rendering), up to 5 MB and 15 s.
+- **Only this page** adds one public page. **Analyze website** lists the site's pages to tick, from its sitemap or, without one, from the links on the page. At most 100
+  are added at once; the person can change that, up to 250. Help, support and policy pages start
+  unticked. Cart and account pages, and pages `robots.txt` closes to bots, are not listed.
+- About 200 pages take 2 to 3 minutes; pages are read 3 at a time, with a pause after each.
+- Shop products are stored with every size and its price, also when the page shows them with
+  JavaScript (WooCommerce data, or the schema.org data shops publish for Google). Other
+  JavaScript-only content is not read. No login; up to 5 MB and 15 s a page.
+- Pages are not refreshed by themselves: analyze the site again and tick the ones to refresh.
+
 For PDF or Word links, download the file and upload it instead.
 
 ### Office files
@@ -141,10 +155,27 @@ For PDF or Word links, download the file and upload it instead.
   pictures is not read.
 - Old `.doc`, `.xls` and `.ppt` files: save them in the new format first.
 
+### Saved chats
+
+Kept in MongoDB (collection `chats`), at most the last 100 questions of each. A saved answer keeps the
+source text it cited, so deleting a document does not remove it from old chats: delete those too.
+
+### Missing answers and quick answers
+
+- A question the documents could not answer is listed in **Answers** (collection `missing_questions`).
+  It leaves the list when it is answered or removed, or 90 days after it was last asked. The same question
+  is counted together when only small words differ, not when it is worded in a new way.
+- Not listed: small talk, questions asked while only some documents are selected, and questions asked
+  before there are any documents.
+- A quick answer (collection `quick_answers`) is searched together with the documents, in every chat, and
+  cited as "Quick answer". When it disagrees with a document, the quick answer is used.
+- **Settings** (collection `settings`) change how the assistant talks. Own instructions cannot switch off
+  "answer only from the documents": an answer without a source is refused.
+
 ### Follow-up questions
 
 The chat sends its last 3 questions and answers along with a new one, so "and how much does it cost?"
-works. They stay in the visitor's browser and are not stored. Best in English; in other languages,
+works. The browser sends them with each question. Best in English; in other languages,
 short follow-ups work better than long ones.
 
 ### Trying things without touching the live site

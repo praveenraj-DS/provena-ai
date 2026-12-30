@@ -1,9 +1,14 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_chat_service
+from app.api.deps import (get_answer_service, get_chat_repository, get_chat_service,
+                          get_settings_repository)
 from app.core.errors import LLMError, RetrievalError
+from app.repositories.chat_repo import title_for
+from app.services.answer_service import AnswerService
 from app.services.chat_service import ChatService
+from tests.factories import (FakeChatRepo, FakeMissingRepo, FakeQuickRepo, FakeSettingsRepo,
+                             FakeVectorStore)
 from tests.unit.test_chat_service import FakeLLM, FakeSearch, chunk, ok
 
 URL = "/api/v1/chat"
@@ -17,9 +22,18 @@ class Owned:
 
 @pytest.fixture
 def use_service(app):
+    app.dependency_overrides[get_chat_repository] = lambda: install.chats
+
+    quick, settings = FakeQuickRepo(), FakeSettingsRepo()
+    install_missing = FakeMissingRepo()
+    app.dependency_overrides[get_settings_repository] = lambda: settings
+    app.dependency_overrides[get_answer_service] = lambda: AnswerService(
+        install.missing, quick, FakeVectorStore())
+
     def install(service):
-        service.sources = Owned()
+        service.sources, service.quick, service.styles = Owned(), quick, settings
         app.dependency_overrides[get_chat_service] = lambda: service
+    install.chats, install.missing, install.settings = FakeChatRepo(), install_missing, settings
     yield install
     app.dependency_overrides.clear()
 
@@ -93,6 +107,43 @@ def test_chat_rejects_empty_source_list(client, use_service):
     assert client.post(URL, json={"message": "hi", "source_ids": []}).status_code == 422
 
 
+# ---------- saved chats ----------
+
+
+def test_chat_is_saved_and_can_be_opened_again(client, use_service):
+    use_service(ChatService(FakeSearch([PRO]), FakeLLM(ok(), ok())))
+    first = client.post(URL, json={"message": "What does Pro include?"}).json()
+    second = client.post(URL, json={"message": "And support?", "chat_id": first["chat_id"]}).json()
+    assert second["chat_id"] == first["chat_id"]
+    [summary] = client.get("/api/v1/chats").json()
+    assert summary["title"] == "What does Pro include?"
+    turns = client.get(f"/api/v1/chats/{summary['id']}").json()["turns"]
+    assert [t["question"] for t in turns] == ["What does Pro include?", "And support?"]
+    assert turns[0]["reply"]["citations"] == first["citations"]
+
+    assert client.delete(f"/api/v1/chats/{summary['id']}").status_code == 204
+    assert client.get("/api/v1/chats").json() == []
+    assert client.get(f"/api/v1/chats/{summary['id']}").status_code == 404
+
+
+def test_answer_is_shown_even_when_it_cannot_be_saved(client, use_service):
+    from pymongo.errors import ServerSelectionTimeoutError
+
+    class Down:
+        async def save(self, *args):
+            raise ServerSelectionTimeoutError("down")
+
+    use_service.chats = Down()
+    use_service(ChatService(FakeSearch([PRO]), FakeLLM(ok())))
+    r = client.post(URL, json={"message": "What does Pro include?"})
+    assert r.status_code == 200 and r.json()["found"] and r.json()["chat_id"] is None
+
+
+def test_long_question_makes_a_short_title():
+    assert len(title_for("word " * 100)) <= 80
+    assert title_for(" a\nb ") == "a b"
+
+
 # ---------- follow-ups and starter questions ----------
 
 
@@ -113,7 +164,7 @@ def test_chat_limits_the_history(client, use_service, history):
     assert client.post(URL, json={"message": "hi", "history": history}).status_code == 422
 
 
-def test_starter_questions(client, monkeypatch):
+def test_starter_questions(client, use_service, monkeypatch):
     from app.core.config import Settings
     settings = Settings(starter_questions=" How much is Pro? | |Where are you?|c|d|e")
     monkeypatch.setattr("app.api.v1.chat.get_settings", lambda: settings)
@@ -121,5 +172,29 @@ def test_starter_questions(client, monkeypatch):
     assert r.json() == {"questions": ["How much is Pro?", "Where are you?", "c", "d"]}
 
 
-def test_no_starter_questions_by_default(client):
+def test_no_starter_questions_by_default(client, use_service):
     assert client.get(f"{URL}/starters").json() == {"questions": []}
+
+
+# ---------- questions without an answer ----------
+
+
+def test_answer_is_shown_even_when_the_missing_list_is_down(client, use_service):
+    from pymongo.errors import ServerSelectionTimeoutError
+
+    class Down:
+        async def add(self, *args):
+            raise ServerSelectionTimeoutError("down")
+
+    use_service.missing = Down()
+    use_service(ChatService(FakeSearch([]), FakeLLM()))
+    r = client.post(URL, json={"message": "Do you open on Sundays?"})
+    assert r.status_code == 200 and r.json()["found"] is False
+
+
+def test_nothing_is_missing_when_only_some_documents_were_asked(client, use_service):
+    use_service(ChatService(FakeSearch([]), FakeLLM()))
+    client.post(URL, json={"message": "Do you open on Sundays?", "source_ids": ["abc"]})
+    assert use_service.missing.items == {}
+    client.post(URL, json={"message": "Do you open on Sundays?"})
+    assert len(use_service.missing.items) == 1

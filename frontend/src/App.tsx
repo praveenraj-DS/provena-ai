@@ -5,18 +5,32 @@ import { toast } from 'sonner'
 import { forgetGoogleAccount, GoogleButton } from '@/components/GoogleButton'
 import { Shell, type Screen } from '@/components/Shell'
 import { adminKey, api, ApiError, UNAUTHORIZED_EVENT, type SessionUser } from '@/lib/api'
+import { AnswersScreen } from '@/screens/Answers'
+import { ChatScreen } from '@/screens/Chat'
 import { GraphScreen } from '@/screens/Graph'
 import { HomeScreen } from '@/screens/Home'
 import { KnowledgeScreen } from '@/screens/Knowledge'
 import { LeadsScreen } from '@/screens/Leads'
 import { Login, type LoginState } from '@/screens/Login'
+import { SettingsScreen } from '@/screens/Settings'
 import { AdminKeyForm, SignIn, signInWithKey } from '@/screens/SignIn'
 
-const SCREENS: Screen[] = ['home', 'knowledge', 'graph', 'leads']
+const SCREENS: Screen[] = ['chat', 'home', 'knowledge', 'answers', 'graph', 'leads', 'settings']
 
-function screenFromHash(): Screen {
-  const name = window.location.hash.replace(/^#\/?/, '') as Screen
-  return SCREENS.includes(name) ? name : 'home'
+interface Route {
+  screen: Screen
+  /** From "#/chat/<id>". */
+  chatId: string | null
+  /** A new number each time a page is opened, so opening a chat always starts it afresh. */
+  visit: number
+}
+
+let visits = 0
+
+function routeFromHash(): Route {
+  const [name, id] = window.location.hash.replace(/^#\/?/, '').split('/')
+  const screen = SCREENS.includes(name as Screen) ? (name as Screen) : 'home'
+  return { screen, chatId: screen === 'chat' && id ? id : null, visit: ++visits }
 }
 
 /** Signed in with the admin key ("key"), with Google (a user), or not at all. */
@@ -30,7 +44,7 @@ export default function App() {
   // undefined: still asking the server.
   const [graph, setGraph] = useState<boolean | undefined>(undefined)
   const [login, setLogin] = useState<LoginState>({ name: 'ready' })
-  const [screen, setScreen] = useState<Screen>(screenFromHash)
+  const [route, setRoute] = useState(routeFromHash)
 
   useEffect(() => {
     api.session().then(
@@ -47,7 +61,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    const onHash = () => setScreen(screenFromHash())
+    const onHash = () => setRoute(routeFromHash())
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
@@ -126,14 +140,43 @@ export default function App() {
   }
 
   // An old link or bookmark to a screen that is switched off opens Home.
-  const shown = screen === 'graph' && graph === false ? 'home' : screen
+  const shown = route.screen === 'graph' && graph === false ? 'home' : route.screen
+  const user = signedIn === 'key' ? undefined : signedIn
+
+  const newChat = () => {
+    // Without a change of address there is no event: start afresh by hand.
+    if (window.location.hash === '#/chat') setRoute(routeFromHash())
+    else window.location.hash = '#/chat'
+  }
 
   return (
-    <Shell screen={shown} graph={graph === true} user={signedIn === 'key' ? undefined : signedIn} onSignOut={signOut}>
+    <Shell
+      screen={shown}
+      chatId={route.chatId}
+      onNewChat={newChat}
+      graph={graph === true}
+      user={user}
+      onSignOut={signOut}
+    >
+      {shown === 'chat' && (
+        <ChatScreen
+          key={route.visit}
+          chatId={route.chatId}
+          graph={graph === true}
+          name={user?.name}
+          onSaved={(id) => {
+            // The same page, now with an address of its own: not a new visit.
+            window.history.replaceState(null, '', `#/chat/${id}`)
+            setRoute((r) => ({ ...r, chatId: id }))
+          }}
+        />
+      )}
       {shown === 'home' && <HomeScreen />}
       {shown === 'knowledge' && <KnowledgeScreen />}
       {shown === 'graph' && graph && <GraphScreen />}
+      {shown === 'answers' && <AnswersScreen />}
       {shown === 'leads' && <LeadsScreen />}
+      {shown === 'settings' && <SettingsScreen />}
     </Shell>
   )
 }

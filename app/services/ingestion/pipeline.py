@@ -31,9 +31,18 @@ _parse_slot = asyncio.Semaphore(1)
 # Below this much text in a whole document, warn that content may be missing.
 LOW_TEXT_CHARS = 200
 
+# Pages of one website read at the same time, and the pause after each: quick
+# enough for a few hundred, without straining a small shop's server.
+SITE_PAGES_AT_ONCE = 3
+SITE_PAUSE_SECONDS = 0.3
+RETRY_SECONDS = 10  # when a site says it is too busy
+_BUSY = {429, 502, 503, 504}
+
 OCR_NOTICE = "Some text was read from images (OCR) and may contain mistakes."
 LOW_TEXT_NOTICE = ("Very little text was found. If this file is mostly pictures or "
                    "scans, some of its content can't be searched.")
+LOW_TEXT_WEB_NOTICE = ("Very little text was found. This page may load its content with "
+                       "JavaScript, which can't be read here.")
 
 
 def notice_for(lines: list[Line], source_type: str) -> str | None:
@@ -42,6 +51,8 @@ def notice_for(lines: list[Line], source_type: str) -> str | None:
         return OCR_NOTICE
     if source_type in ("pdf", "pptx") and sum(len(line.text) for line in lines) < LOW_TEXT_CHARS:
         return LOW_TEXT_NOTICE
+    if source_type == "web" and sum(len(line.text) for line in lines) < LOW_TEXT_CHARS:
+        return LOW_TEXT_WEB_NOTICE
     return None
 
 
@@ -71,6 +82,16 @@ class IngestionService:
         await self.sources.insert(source)
         return source
 
+    async def create_url_sources(self, owner: str | None, urls: list[str]) -> list[Source]:
+        """Many pages at once, in few database calls: they may be hundreds."""
+        urls = list(dict.fromkeys(urls))
+        for old in await self.sources.failed(owner, urls):
+            await self.sources.delete(old.id)  # failed ones have no chunks
+        sources = [Source(id=uuid.uuid4().hex, owner=owner, doc_name=url, source_type="web",
+                          url=url) for url in urls]
+        await self.sources.insert_many(sources)
+        return sources
+
     async def _remove_failed(self, owner: str | None, doc_name: str) -> None:
         """Trying again clears earlier failed attempts from the list."""
         for old in await self.sources.find_by_name(owner, doc_name):
@@ -91,29 +112,51 @@ class IngestionService:
     async def process_file(self, source: Source, data: bytes) -> None:
         loader = FILE_LOADERS[source.source_type]
 
-        async def load() -> list[Line]:
+        async def load() -> tuple[None, list[Line]]:
             # Parsing is CPU work; keep it off the event loop.
             async with _parse_slot:
-                return await asyncio.to_thread(loader, data, source.doc_name)
+                return None, await asyncio.to_thread(loader, data, source.doc_name)
 
         await self._process(source, load)
 
     async def process_url(self, source: Source) -> None:
-        async def load() -> list[Line]:
-            _title, lines = await fetch_url(source.url)
-            return lines
+        async def load() -> tuple[str | None, list[Line]]:
+            try:
+                return await fetch_url(source.url)
+            except IngestionError as exc:
+                if exc.details.get("status") not in _BUSY:
+                    raise
+            await asyncio.sleep(RETRY_SECONDS)
+            return await fetch_url(source.url)
 
         await self._process(source, load)
 
+    async def process_urls(self, sources: list[Source]) -> None:
+        """Read many pages of a website, a few at a time."""
+        waiting = iter(sources)
+
+        async def worker() -> None:
+            for source in waiting:  # shared: each page goes to one worker
+                try:
+                    if await self.sources.get(source.id) is None:
+                        continue  # deleted while it waited
+                    await self.process_url(source)
+                except Exception:  # e.g. the database: the other pages may still work
+                    log.exception("could not process source=%s", source.id)
+                await asyncio.sleep(SITE_PAUSE_SECONDS)
+
+        await asyncio.gather(*(worker() for _ in range(SITE_PAGES_AT_ONCE)))
+
     async def _process(self, source: Source, load) -> None:
         try:
-            lines = await load()
+            title, lines = await load()
             chunks = chunk_lines(
                 lines,
                 source_id=source.id,
                 doc_name=source.doc_name,
                 source_type=source.source_type,
                 url=source.url,
+                title=title,
             )
             await self.vectors.upsert(chunks)
             if await self.sources.get(source.id) is None:

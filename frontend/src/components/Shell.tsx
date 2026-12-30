@@ -1,7 +1,9 @@
-import { BookOpen, ChevronsUpDown, Home, LogOut, Network, Users } from 'lucide-react'
-import type { ReactNode } from 'react'
+import {
+  BookOpen, ChevronsUpDown, History, Home, LogOut, Menu, MessageCircle, MessageCircleQuestion, Network, Settings, Users, X,
+} from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 
-import { ChatBubble } from '@/components/ChatBubble'
+import { ChatHistory, NewChatButton } from '@/components/ChatHistory'
 import { Logo } from '@/components/Logo'
 import {
   DropdownMenu,
@@ -11,27 +13,34 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useHealth } from '@/hooks/queries'
+import { useAnswers, useHealth } from '@/hooks/queries'
 import type { SessionUser } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
-export type Screen = 'home' | 'knowledge' | 'graph' | 'leads'
+export type Screen = 'chat' | 'home' | 'knowledge' | 'answers' | 'graph' | 'leads' | 'settings'
 
 const NAV: { id: Screen; label: string; icon: typeof Home; hint: string }[] = [
   { id: 'home', label: 'Home', icon: Home, hint: 'Overview' },
-  { id: 'knowledge', label: 'Knowledge', icon: BookOpen, hint: 'Sources and test chat' },
+  { id: 'knowledge', label: 'Knowledge', icon: BookOpen, hint: 'Documents and web pages' },
+  { id: 'answers', label: 'Answers', icon: MessageCircleQuestion, hint: 'Missing and quick answers' },
   { id: 'graph', label: 'Graph', icon: Network, hint: 'Topics and links' },
   { id: 'leads', label: 'Leads', icon: Users, hint: 'Captured contacts' },
+  { id: 'settings', label: 'Settings', icon: Settings, hint: 'How the assistant talks' },
 ]
 
 export function Shell({
   screen,
+  chatId,
+  onNewChat,
   graph,
   user,
   onSignOut,
   children,
 }: {
   screen: Screen
+  /** The saved chat that is open; null: a new one, or another screen. */
+  chatId: string | null
+  onNewChat: () => void
   /** Whether the Graph screen is set up on this server. */
   graph: boolean
   /** Absent when signed in with the admin key. */
@@ -40,17 +49,25 @@ export function Shell({
   children: ReactNode
 }) {
   const nav = NAV.filter((item) => item.id !== 'graph' || graph)
+  const [historyOpen, setHistoryOpen] = useState(false) // small screens only
+  const onDeleted = (id: string) => {
+    if (id === chatId) onNewChat()
+  }
+  const missing = useAnswers().data?.missing.length ?? 0
   const health = useHealth()
   const mongoUp = health.data?.mongo === 'up'
   const apiUp = health.isSuccess
 
   return (
     <div className="flex min-h-svh bg-neutral-100 text-neutral-900">
-      <aside className="sticky top-0 hidden h-svh w-56 shrink-0 flex-col border-r bg-white md:flex">
+      <aside className="sticky top-0 hidden h-svh w-60 shrink-0 flex-col border-r bg-white md:flex">
         <div className="px-5 py-5">
           <Logo />
         </div>
-        <nav className="flex-1 space-y-1 px-3">
+        <div className="px-3 pb-3">
+          <NewChatButton active={screen === 'chat' && chatId === null} onClick={onNewChat} />
+        </div>
+        <nav className="space-y-1 px-3 pb-5">
           <p className="px-2 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
             Workspace
           </p>
@@ -68,9 +85,13 @@ export function Shell({
             >
               <Icon className="size-4" />
               {label}
+              {id === 'answers' && <Count value={missing} />}
             </a>
           ))}
         </nav>
+        <div className="flex min-h-0 flex-1 flex-col px-3 pb-3">
+          <ChatHistory current={chatId} onDeleted={onDeleted} />
+        </div>
         <div className="border-t p-3">
           <DropdownMenu>
             <DropdownMenuTrigger className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-neutral-100">
@@ -105,33 +126,81 @@ export function Shell({
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={cn('flex min-w-0 flex-1 flex-col', screen === 'chat' && 'h-svh')}>
         {/* Small screens: top bar instead of sidebar */}
         <header className="flex items-center justify-between border-b bg-white px-4 py-3 md:hidden">
           <Logo />
           <div className="flex gap-1">
-            {nav.map(({ id, icon: Icon, label }) => (
-              <a
-                key={id}
-                href={`#/${id}`}
-                aria-label={label}
-                className={cn(
-                  'rounded-lg p-2',
-                  screen === id ? 'bg-neutral-900 text-white' : 'text-neutral-600',
-                )}
-              >
-                <Icon className="size-4" />
-              </a>
-            ))}
-            <button onClick={onSignOut} aria-label="Sign out" className="rounded-lg p-2 text-neutral-600">
-              <LogOut className="size-4" />
+            <button onClick={() => setHistoryOpen(true)} aria-label="Your chats" className="rounded-lg p-2 text-neutral-600">
+              <History className="size-4" />
             </button>
+            <button
+              onClick={onNewChat}
+              aria-label="New chat"
+              className={cn('rounded-lg p-2', screen === 'chat' ? 'bg-neutral-900 text-white' : 'text-neutral-600')}
+            >
+              <MessageCircle className="size-4" />
+            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label="Menu"
+                className={cn('rounded-lg p-2', screen === 'chat' ? 'text-neutral-600' : 'bg-neutral-900 text-white')}
+              >
+                <Menu className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                {nav.map(({ id, icon: Icon, label }) => (
+                  <DropdownMenuItem key={id} asChild>
+                    <a href={`#/${id}`} aria-current={screen === id ? 'page' : undefined} className={cn(screen === id && 'font-semibold')}>
+                      <Icon /> {label}
+                      {id === 'answers' && <Count value={missing} />}
+                    </a>
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={onSignOut}>
+                  <LogOut /> Sign out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 pb-24 md:p-8 md:pb-24">{children}</main>
+        {screen === 'chat' ? (
+          <main className="flex min-h-0 flex-1 flex-col">{children}</main>
+        ) : (
+          <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-8">{children}</main>
+        )}
       </div>
-      <ChatBubble />
+
+      {historyOpen && (
+        <div role="dialog" aria-label="Your chats" className="fixed inset-0 z-50 flex flex-col gap-4 bg-white p-4 md:hidden">
+          <div className="flex items-center gap-2">
+            <NewChatButton
+              active={false}
+              onClick={() => {
+                setHistoryOpen(false)
+                onNewChat()
+              }}
+            />
+            <button onClick={() => setHistoryOpen(false)} aria-label="Close" className="rounded-lg p-2 text-neutral-600">
+              <X className="size-4" />
+            </button>
+          </div>
+          <ChatHistory current={chatId} onOpen={() => setHistoryOpen(false)} onDeleted={onDeleted} />
+        </div>
+      )}
     </div>
+  )
+}
+
+/** How many questions wait for an answer. */
+function Count({ value }: { value: number }) {
+  if (value === 0) return null
+  return (
+    <span className="ml-auto rounded-full bg-amber-100 px-1.5 text-xs font-medium text-amber-800 tabular-nums">
+      {value}
+      <span className="sr-only"> without an answer</span>
+    </span>
   )
 }
 
