@@ -8,6 +8,8 @@ sites include, and a CSP on a JavaScript file has no effect.
 
 from fastapi import Request
 
+from app.core.config import get_settings
+
 COMMON = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -27,6 +29,25 @@ CONSOLE_CSP = "; ".join([
 ])
 
 
+# Added when Google sign-in is on: Google's script, button and styles.
+# https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid
+GOOGLE_CSP = {
+    "script-src": "https://accounts.google.com/gsi/client",
+    "style-src": "https://accounts.google.com/gsi/style",
+    "connect-src": "https://accounts.google.com/gsi/",
+}
+
+
+def console_csp(google: bool) -> str:
+    if not google:
+        return CONSOLE_CSP
+    rules = []
+    for rule in CONSOLE_CSP.split("; "):
+        extra = GOOGLE_CSP.get(rule.split(" ")[0])
+        rules.append(f"{rule} {extra}" if extra else rule)
+    return "; ".join([*rules, "frame-src https://accounts.google.com/gsi/"])
+
+
 # FastAPI's API docs load their page from a CDN, which the console's policy
 # blocks. They are switched off in production (see app/main.py).
 DOCS_PATHS = {"/docs", "/redoc"}
@@ -41,5 +62,6 @@ async def security_headers(request: Request, call_next):
         response.headers.setdefault("Cache-Control", "no-store")
     if (response.headers.get("content-type", "").startswith("text/html")
             and path not in DOCS_PATHS):
-        response.headers.setdefault("Content-Security-Policy", CONSOLE_CSP)
+        response.headers.setdefault("Content-Security-Policy",
+                                    console_csp(bool(get_settings().google_client_id)))
     return response

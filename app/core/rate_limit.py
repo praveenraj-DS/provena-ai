@@ -1,8 +1,8 @@
 """In-memory rate limits (one process, one machine: fine for the MVP).
 
 - Public routes (POST /chat, POST /leads): RATE_LIMIT_PER_MINUTE requests a
-  minute per client IP, shared across both routes. Requests carrying the
-  valid admin key (the owner testing from the console) are not counted.
+  minute per client IP, shared across both routes. Requests from the console
+  (a Google session or the valid admin key) are not counted.
 - Wrong admin keys: ADMIN_FAILS_PER_MINUTE per IP, then every admin request
   from that IP gets 429 for the rest of the minute, so the key cannot be
   guessed by brute force.
@@ -21,6 +21,7 @@ from fastapi import Request
 
 from app.core.config import Settings, get_settings
 from app.core.errors import RateLimited
+from app.core.session import session_user
 
 WINDOW_SECONDS = 60.0
 MAX_KEYS = 10_000  # above this, forget clients whose window has passed
@@ -107,6 +108,8 @@ def has_admin_key(request: Request, settings: Settings) -> bool:
 def limit_public(request: Request) -> None:
     """Dependency for public routes."""
     settings = get_settings()
+    if session_user(request, settings):
+        return
     ip = client_ip(request, settings)
     if request.headers.get("x-admin-key"):
         # Wrong keys count here too, and a locked-out client is treated as any

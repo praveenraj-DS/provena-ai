@@ -16,6 +16,9 @@ services:
       # Secrets: you paste these in Render, they are never in the repo
       - key: ADMIN_API_KEY
         generateValue: true
+      # Signs console sessions (Google sign-in)
+      - key: SESSION_SECRET
+        generateValue: true
       - key: GROQ_API_KEY
         sync: false
       - key: PINECONE_API_KEY
@@ -24,6 +27,11 @@ services:
         sync: false
 
       # Your settings
+      # Google sign-in: the client ID, and the approved emails separated by commas
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
       - key: BUSINESS_NAME
         sync: false
       - key: CORS_ORIGINS

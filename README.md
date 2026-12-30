@@ -31,7 +31,8 @@ uvicorn app.main:app --reload
 pytest
 ```
 
-Open http://127.0.0.1:8000 and sign in with your `ADMIN_API_KEY`. Admin API routes need the
+Open http://localhost:8000 and sign in with your `ADMIN_API_KEY` or with Google (below; use
+`localhost`, not `127.0.0.1`, or Google refuses). Admin API routes need the
 header `X-Admin-Key: <ADMIN_API_KEY>`. `GET /health` shows whether MongoDB is reachable.
 
 ### Console screens
@@ -55,6 +56,9 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ADMIN_API_KEY` | (required) | Console sign-in and admin API key |
+| `GOOGLE_CLIENT_ID` | (empty) | Turns on "Sign in with Google" for the console |
+| `ADMIN_EMAILS` | (empty) | Who may sign in with Google, separated by commas |
+| `SESSION_SECRET` | (random) | Signs console sessions, 32+ characters. If empty, a restart signs everyone out |
 | `BUSINESS_NAME` | our company | Name the assistant speaks for |
 | `RETRIEVAL_MIN_SCORE` | 0.15 | Passages below this match score are ignored |
 | `RETRIEVAL_EXPAND_TOP` / `_BEFORE` / `_AFTER` | 2 / 1 / 3 | For the best matches, also send the model the chunks just before and after them, so a question about a section sees the whole section |
@@ -64,9 +68,24 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 | `TRUST_PROXY` | false | Read the visitor IP from `CLIENT_IP_HEADER`; only behind a reverse proxy |
 | `CLIENT_IP_HEADER` | `true-client-ip` | Header the proxy overwrites with the real IP (Render: `true-client-ip`, nginx: `x-real-ip`). Never `X-Forwarded-For`: visitors can fake it |
 
+### Sign in with Google (optional)
+
+1. In [Google Cloud Console](https://console.cloud.google.com), open **Google Auth Platform** and
+   create a **Web application** client. It is free and needs no billing.
+2. Under **Authorized JavaScript origins** add your server's address, `http://localhost` and
+   `http://localhost:8000` (and `http://localhost:5173` for `npm run dev`). No redirect URI is needed.
+3. Set `GOOGLE_CLIENT_ID`, `ADMIN_EMAILS` and `SESSION_SECRET`, then restart. The client secret is
+   not used.
+
+Approved addresses must be Gmail or Google Workspace accounts. Everyone approved has full access.
+Chat visitors never need to sign in. The admin key keeps working as a backup.
+
 ### Security
 
-- Admin routes need `X-Admin-Key`, compared in constant time; wrong keys are rate-limited.
+- Admin routes need a Google session or `X-Admin-Key` (compared in constant time); wrong keys and
+  failed sign-ins are rate-limited.
+- Google sessions last 12 hours in a cookie page scripts cannot read. The approved list is checked
+  on every request, so removing an email (and restarting) ends its access.
 - Public routes (`POST /api/v1/chat`, `POST /api/v1/leads`) are rate-limited per IP and answer `429`
   with `Retry-After` when exceeded. `POST /leads` never echoes stored data.
 - Request bodies are capped before they are read: 64 KB, or 11 MB for uploads.
@@ -115,6 +134,7 @@ user. `render.yaml` describes the Render service. Your `.env` is never copied in
 2. **Render:** Dashboard → **New → Blueprint** → connect this GitHub repo. Render reads
    `render.yaml` and asks for `GROQ_API_KEY`, `PINECONE_API_KEY`, `MONGO_URI` and `BUSINESS_NAME`.
    `ADMIN_API_KEY` is generated for you: copy it from the service's **Environment** tab to sign in.
+   For Google sign-in, also set `GOOGLE_CLIENT_ID` and `ADMIN_EMAILS` there.
 3. Wait for the first deploy (~5 min), then open `https://<service>.onrender.com`. `/health`
    should show `"mongo": "up"`.
 4. **Widget:** add your website to `CORS_ORIGINS` in the Environment tab, e.g.
@@ -129,8 +149,8 @@ The free plan sleeps after ~15 minutes without visitors and takes ~30–60 s to 
 `plan: free` to `plan: starter` in `render.yaml` (or in the dashboard) to keep it always on.
 Keep one instance: rate limits live in memory.
 
-Groq's free plan allows 8,000 tokens a minute for the default model, which is about 2 to 3 document
-questions a minute across all visitors. Beyond that, answers wait several seconds or fail with
+Groq's free plan allows 100 requests a day and 8,000 tokens a minute for the default model (seen
+December 2026): about 100 document questions a day, 2 to 3 a minute, across all visitors. Beyond that, answers wait several seconds or fail with
 "temporarily unavailable"; a paid Groq plan raises the limit.
 
 ## Layout

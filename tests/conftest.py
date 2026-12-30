@@ -13,6 +13,10 @@ os.environ.update({
     "GROQ_API_KEY": "test-groq-key",
     "PINECONE_API_KEY": "test-pinecone-key",
     "MONGO_URI": "mongodb://127.0.0.1:1",  # nothing listens here
+    # Google sign-in off, whatever .env says; tests that need it turn it on.
+    "GOOGLE_CLIENT_ID": "",
+    "ADMIN_EMAILS": "",
+    "SESSION_SECRET": "",
 })
 
 import pytest  # noqa: E402

@@ -10,7 +10,7 @@ from app.schemas.chat import Citation, RetrievedChunk
 from app.schemas.sources import ChunkMetadata
 from app.services.chat_service import (
     NOT_FOUND_ANSWER, ChatService, build_messages, detect_intent, parse_answer,
-    smalltalk_reply,
+    heading_matches, smalltalk_reply,
 )
 
 
@@ -244,13 +244,13 @@ def sources_sent(llm):
 
 
 def test_best_matches_are_widened_with_the_chunks_around_them():
-    heading = doc_chunk(4, "Week 14, 15, 16: System Design", score=0.27)
+    heading = doc_chunk(4, "Week 14, 15, 16: Garden Design", score=0.27)
     other = doc_chunk(8, "part 8", score=0.2)
     search = FakeSearch([heading, other], stored=ROADMAP)
     llm = FakeLLM(ok(sources=("S2",)))
     run(ChatService(search, llm).answer("Explain week 16"))
     # 1 before and 3 after each of the top 2 matches, in document order.
-    assert sources_sent(llm) == ["part 3", "Week 14, 15, 16: System Design",
+    assert sources_sent(llm) == ["part 3", "Week 14, 15, 16: Garden Design",
                                  "part 5", "part 6", "part 7", "part 8", "part 9"]
 
 
@@ -325,3 +325,79 @@ def test_more_small_talk(text):
 @pytest.mark.parametrize("text", ["How are you different from Acme?", "Hi, what does Pro cost?"])
 def test_questions_are_not_small_talk(text):
     assert smalltalk_reply(text) is None
+
+
+# ---------- numbered headings and misplaced citations ----------
+
+
+def test_numbered_heading_is_found_even_when_search_ranks_it_low():
+    noise = [chunk(20 * n, f"filler {n}", score=0.4) for n in range(1, 8)]
+    heading = chunk(0, "Acme course\nWeek 14, 15, 16: Garden Design", score=0.05)
+    search = FakeSearch([*noise, heading])
+    llm = FakeLLM(ok())
+    ask(ChatService(search, llm), "What do I learn in week 15?")
+    assert "Garden Design" in llm.calls[0][1]["content"].split("[S2]")[0]  # shown first
+    assert 'starts at [S1] "Week 14, 15, 16: Garden Design"' in llm.calls[0][1]["content"]
+    assert "filler 7" not in llm.calls[0][1]["content"]  # the wide search adds only headings
+
+
+@pytest.mark.parametrize("text,match", [
+    ("Week 14, 15, 16: Design", True), ("Weeks 14–16 Design", True), ("week 15", True),
+    ("Week 1: Intro", False), ("Week 16–17 Painting", False), ("see your Week 15 notes", False),
+])
+def test_heading_matches(text, match):
+    assert bool(heading_matches("Tell me about week 15", [chunk(0, text)])) is match
+
+
+def test_source_holding_the_answer_is_cited_when_the_model_names_another():
+    holds = chunk(5, "Sections: Executive Summary, Scope, Functional Requirements, Risks, Assumptions",
+                  page=12)
+    other = chunk(6, "Writing acceptance criteria for requirements", page=13)
+    answer = "Executive Summary, Scope, Functional Requirements, Risks and Assumptions"
+    assert [c.page for c in parse_answer(ok(answer, ["S2"]), [holds, other]).citations] == [12, 13]
+    assert [c.page for c in parse_answer(ok(answer, ["S1"]), [holds, other]).citations] == [12]
+
+
+def test_overview_row_counts_only_beside_a_matching_heading():
+    heading = chunk(0, "Week 14, 15, 16: Design", source_id="a")
+    row = chunk(1, "Weeks Focus\n15 Flower Care\n16–17 Painting", source_id="a")
+    elsewhere = chunk(2, "15 pieces per box", source_id="b")
+    found = heading_matches("What is week 15?", [elsewhere, row, heading])
+    assert list(found.values()) == ["Week 14, 15, 16: Design", "15 Flower Care"]
+    assert heading_matches("What is week 15?", [elsewhere, row]) == {}
+
+
+def test_heading_repeated_by_overlap_is_used_once():
+    end = chunk(0, "Load test your API\nWeek 15: Design", source_id="a")
+    start = chunk(1, "Week 15: Design\nTopics", source_id="a")
+    for order in ([end, start], [start, end]):
+        assert heading_matches("week 15?", order) == {start.id: "Week 15: Design"}
+
+
+def test_when_documents_disagree_the_other_version_is_added_as_a_note():
+    detail = chunk(0, "Week 15: Garden Design", source_id="a", page=9)
+    row = chunk(5, "15 Flower Care", source_id="a", page=2)
+    noise = chunk(9, "Write a report on your Week 15 process", source_id="a", page=13)
+    llm = FakeLLM(ok("You learn garden design."))
+    r = ask(ChatService(FakeSearch([noise, detail, row]), llm), "What is week 15?")
+    sent = llm.calls[0][1]["content"]
+    assert "Flower Care" not in sent and "Write a report" not in sent
+    assert "“15 Flower Care” (page 2)" in r.answer
+    assert [c.page for c in r.citations] == [9, 2]
+
+
+def test_no_note_when_places_agree_or_two_parts_are_asked_about():
+    detail = chunk(0, "Week 15: Garden Design", source_id="a")
+    same = chunk(1, "15 Garden Design basics", source_id="a")
+    r = ask(ChatService(FakeSearch([detail, same]), FakeLLM(ok())), "What is week 15?")
+    assert "Note" not in r.answer
+    other = chunk(2, "Week 3: Python", source_id="a")
+    llm = FakeLLM(ok())
+    r = ask(ChatService(FakeSearch([detail, other]), llm), "Compare week 15 and week 3")
+    assert "Note" not in r.answer and "Python" in llm.calls[0][1]["content"]
+
+
+def test_bare_source_ids_become_page_names():
+    assert parse_answer(ok("S1 says $49."), [PRO]).answer == "page 1 says $49."
+    s3 = chunk(0, "Files are kept in Amazon S1 buckets", page=4)
+    assert parse_answer(ok("Uses Amazon S1."), [s3]).answer == "Uses Amazon S1."

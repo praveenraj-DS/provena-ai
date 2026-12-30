@@ -20,8 +20,15 @@ class Settings(BaseSettings):
     # separated by commas.
     cors_origins: Annotated[list[str], NoDecode] = []
 
-    # Security: one admin key protects source and lead admin routes.
+    # Security: the admin key opens every admin route.
     admin_api_key: SecretStr
+    # Google sign-in for the console (off while google_client_id is empty).
+    # The client ID is public. Only admin_emails get in: Gmail or Google
+    # Workspace addresses, separated by commas.
+    google_client_id: str = ""
+    admin_emails: Annotated[list[str], NoDecode] = []
+    # Signs the console's session cookies: a long random value.
+    session_secret: SecretStr = SecretStr("")
 
     # LLM (Groq)
     groq_api_key: SecretStr
@@ -73,6 +80,21 @@ class Settings(BaseSettings):
             v = json.loads(v) if v.strip().startswith("[") else v.split(",")
         # Browsers send origins without a trailing slash; one here never matches.
         return [o.strip().rstrip("/") for o in v if o.strip()]
+
+    @field_validator("admin_emails", mode="before")
+    @classmethod
+    def parse_emails(cls, v):
+        if isinstance(v, str):
+            v = json.loads(v) if v.strip().startswith("[") else v.split(",")
+        return [e.strip().lower() for e in v if e.strip()]
+
+    @field_validator("session_secret")
+    @classmethod
+    def long_enough(cls, v: SecretStr) -> SecretStr:
+        # Whoever guesses it can sign in as anyone.
+        if 0 < len(v.get_secret_value()) < 32:
+            raise ValueError("SESSION_SECRET must be at least 32 characters")
+        return v
 
 
 @lru_cache

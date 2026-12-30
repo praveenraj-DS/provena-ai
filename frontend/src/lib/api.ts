@@ -50,6 +50,18 @@ export interface Health {
   mongo: 'up' | 'down'
 }
 
+/** Who is signed in with Google. */
+export interface SessionUser {
+  email: string
+  name: string
+}
+
+export interface SessionInfo {
+  /** null: Google sign-in is not set up on this server. */
+  google_client_id: string | null
+  user: SessionUser | null
+}
+
 // ---------- admin key ----------
 
 const KEY_STORAGE = 'provena.adminKey'
@@ -68,11 +80,13 @@ export const UNAUTHORIZED_EVENT = 'provena:unauthorized'
 export class ApiError extends Error {
   status: number
   code: string
+  details: Record<string, unknown>
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, details: Record<string, unknown> = {}) {
     super(message)
     this.status = status
     this.code = code
+    this.details = details
   }
 }
 
@@ -108,7 +122,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       (Array.isArray(body?.detail) ? body.detail[0]?.msg?.replace(/^Value error, /, '') : body?.detail) ??
       `Request failed (${res.status})`
     if (res.status === 401 && admin && !key) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
-    throw new ApiError(res.status, body?.error ?? 'request_failed', message)
+    throw new ApiError(res.status, body?.error ?? 'request_failed', message, body?.details)
   }
   return body as T
 }
@@ -118,6 +132,15 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 export const api = {
   health: () => request<Health>('/health', { admin: false }),
   checkKey: (key: string) => request<{ status: string }>('/api/v1/admin/ping', { key }),
+
+  session: () => request<SessionInfo>('/api/v1/auth/session', { admin: false }),
+  googleSignIn: (credential: string) =>
+    request<SessionUser>('/api/v1/auth/google', {
+      method: 'POST',
+      admin: false,
+      body: JSON.stringify({ credential }),
+    }),
+  signOut: () => request<void>('/api/v1/auth/logout', { method: 'POST', admin: false }),
 
   listSources: () => request<Source[]>('/api/v1/sources'),
   uploadSource: (file: File) => {

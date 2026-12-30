@@ -95,6 +95,14 @@ class Unauthorized(ProvenaError):
     default_message = "Missing or invalid admin key."
 
 
+class NoAccess(ProvenaError):
+    """Signed in with Google, but the email is not on the approved list."""
+
+    status_code = 403  # Forbidden
+    code = "no_access"
+    default_message = "This Google account does not have access to the console."
+
+
 class NotFound(ProvenaError):
     """The requested record does not exist."""
 

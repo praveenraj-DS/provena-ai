@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useHealth } from '@/hooks/queries'
+import type { SessionUser } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 export type Screen = 'home' | 'knowledge' | 'leads'
@@ -24,10 +25,13 @@ const NAV: { id: Screen; label: string; icon: typeof Home; hint: string }[] = [
 
 export function Shell({
   screen,
+  user,
   onSignOut,
   children,
 }: {
   screen: Screen
+  /** Absent when signed in with the admin key. */
+  user?: SessionUser
   onSignOut: () => void
   children: ReactNode
 }) {
@@ -66,10 +70,10 @@ export function Shell({
           <DropdownMenu>
             <DropdownMenuTrigger className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-neutral-100">
               <div className="flex size-8 items-center justify-center rounded-full bg-neutral-200 text-xs font-semibold">
-                AD
+                {user ? initials(user.name) : 'AD'}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">Admin</p>
+                <p className="truncate text-sm font-medium">{user?.name ?? 'Admin'}</p>
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <span
                     className={cn(
@@ -83,6 +87,7 @@ export function Shell({
               <ChevronsUpDown className="size-4 text-muted-foreground" />
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="start" className="w-52">
+              {user && <DropdownMenuLabel className="break-all">{user.email}</DropdownMenuLabel>}
               <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
                 {health.data?.app ?? 'Provena AI'} · database {health.data?.mongo ?? 'unknown'}
               </DropdownMenuLabel>
@@ -143,4 +148,10 @@ export function PageHeader({
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>
   )
+}
+
+/** "Test User" -> "TU" */
+function initials(name: string) {
+  const words = name.trim().split(/\s+/)
+  return [words[0], words.length > 1 ? words[words.length - 1] : ''].map((w) => w.charAt(0)).join('').toUpperCase()
 }

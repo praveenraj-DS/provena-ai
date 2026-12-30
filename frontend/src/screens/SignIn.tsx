@@ -8,7 +8,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { adminKey, api } from '@/lib/api'
 
-export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
+/** The admin key field and button. `onSubmitKey` throws if the key is refused. */
+export function AdminKeyForm({ onSubmitKey }: { onSubmitKey: (key: string) => Promise<void> }) {
   const [key, setKey] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
@@ -20,9 +21,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     setChecking(true)
     setError(null)
     try {
-      await api.checkKey(value)
-      adminKey.set(value)
-      onSignedIn()
+      await onSubmitKey(value)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not check the key.')
     } finally {
@@ -30,6 +29,40 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     }
   }
 
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <div className="space-y-2">
+        <Label htmlFor="admin-key">Admin key</Label>
+        <Input
+          id="admin-key"
+          type="password"
+          autoComplete="current-password"
+          autoFocus
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          aria-invalid={Boolean(error)}
+        />
+        {error && <p className="text-sm text-destructive">{error}</p>}
+      </div>
+      <Button type="submit" className="w-full" disabled={checking || !key.trim()}>
+        {checking ? <Loader2 className="animate-spin" /> : <KeyRound />}
+        Sign in
+      </Button>
+      <p className="text-xs text-muted-foreground">
+        The key is kept in this browser only. Use Sign out on shared computers.
+      </p>
+    </form>
+  )
+}
+
+/** Check the key with the server, then remember it. Throws if it is refused. */
+export async function signInWithKey(key: string, onSignedIn: () => void) {
+  await api.checkKey(key)
+  adminKey.set(key)
+  onSignedIn()
+}
+
+export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <div className="flex min-h-svh items-center justify-center bg-neutral-100 p-4">
       <Card className="w-full max-w-sm">
@@ -44,28 +77,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
           </div>
         </CardHeader>
         <CardContent>
-          <form onSubmit={submit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="admin-key">Admin key</Label>
-              <Input
-                id="admin-key"
-                type="password"
-                autoComplete="current-password"
-                autoFocus
-                value={key}
-                onChange={(e) => setKey(e.target.value)}
-                aria-invalid={Boolean(error)}
-              />
-              {error && <p className="text-sm text-destructive">{error}</p>}
-            </div>
-            <Button type="submit" className="w-full" disabled={checking || !key.trim()}>
-              {checking ? <Loader2 className="animate-spin" /> : <KeyRound />}
-              Sign in
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              The key is kept in this browser only. Use Sign out on shared computers.
-            </p>
-          </form>
+          <AdminKeyForm onSubmitKey={(key) => signInWithKey(key, onSignedIn)} />
         </CardContent>
       </Card>
     </div>

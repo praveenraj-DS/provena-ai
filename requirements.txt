@@ -53,6 +53,7 @@ pydantic==2.14.4
 pydantic_core==2.50.5
 Pygments==2.21.0
 pymongo==4.20.3
+PyJWT==2.15.1
 pypdf==7.4.1
 pytesseract==0.3.13
 pytest==9.2.0

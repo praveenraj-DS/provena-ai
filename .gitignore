@@ -224,3 +224,9 @@ __marimo__/
 
 # Frontend source folder named lib (the Python "lib/" rule above would hide it)
 !frontend/src/lib/
+
+# Questions about uploaded documents: may hold personal details (public repo)
+evals/questions.json
+
+# Claude Code settings for this computer
+.claude/
