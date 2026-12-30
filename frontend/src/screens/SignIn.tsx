@@ -69,10 +69,10 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
         <CardHeader className="gap-3">
           <Logo />
           <div className="space-y-1">
-            <CardTitle className="text-lg">Sign in to your console</CardTitle>
-            <CardDescription>
-              Enter your server's <code className="text-xs">ADMIN_API_KEY</code>, from its settings (Render:
-              Environment tab; locally: the <code className="text-xs">.env</code> file).
+            <CardTitle className="text-xl">Sign in to your console</CardTitle>
+            <CardDescription className="text-sm">
+              Enter your server's <code>ADMIN_API_KEY</code>, from its settings (Render:
+              Environment tab; locally: the <code>.env</code> file).
             </CardDescription>
           </div>
         </CardHeader>

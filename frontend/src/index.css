@@ -128,3 +128,63 @@
     @apply font-sans;
     }
 }
+
+/* One font everywhere: these bring their own. */
+[data-sonner-toaster],
+.float-tooltip-kap {
+  font-family: var(--font-sans) !important;
+}
+.float-tooltip-kap {
+  font-size: 0.75rem !important;
+}
+code {
+  font-family: var(--font-sans);
+}
+
+/* Thin scrollbars, so lists keep their room. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #d4d4d4 transparent;
+}
+
+/* Opens to its full height. */
+.reveal {
+  display: grid;
+  animation: reveal 200ms ease-out;
+}
+.reveal > * {
+  min-height: 0;
+  overflow: hidden;
+}
+@keyframes reveal {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+  }
+}
+
+/* The three dots while an answer is on its way. */
+.dot {
+  animation: dot 1.2s ease-in-out infinite;
+}
+@keyframes dot {
+  0%, 60%, 100% {
+    opacity: 0.3;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* For people who switched animations off on their device; spinners stay. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

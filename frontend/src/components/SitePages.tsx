@@ -55,7 +55,7 @@ export function SitePages({ site, onClose }: { site: Site; onClose: () => void }
   }
 
   return (
-    <div className="space-y-3 rounded-xl border p-4">
+    <div className="animate-in space-y-3 rounded-xl border p-4 duration-200 fade-in slide-in-from-top-2">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-sm font-medium">
@@ -123,7 +123,7 @@ export function SitePages({ site, onClose }: { site: Site; onClose: () => void }
                   <span className="font-normal text-muted-foreground">
                     ({on} of {pages.length})
                   </span>
-                  <ChevronRight className={cn('ml-auto size-4 text-muted-foreground', isOpen && 'rotate-90')} />
+                  <ChevronRight className={cn('ml-auto size-4 text-muted-foreground transition-transform', isOpen && 'rotate-90')} />
                 </button>
               </div>
               {help && on === 0 && (

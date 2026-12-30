@@ -23,9 +23,9 @@ export function AnswerGraph({ reply, question, onClose }: { reply: ChatResponse;
   return (
     <aside
       aria-label="Topics behind the answer"
-      className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l bg-white shadow-xl xl:static xl:z-auto xl:w-[420px] xl:shrink-0 xl:shadow-none"
+      className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l bg-white shadow-xl xl:static xl:z-auto xl:w-[420px] xl:shrink-0 xl:shadow-none animate-in fade-in slide-in-from-right-8 duration-200"
     >
-      <header className="flex items-start gap-2 border-b px-4 py-3">
+      <header className="flex items-start gap-2 border-b px-4 py-2.5">
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold">Topics behind the answer</h2>
           <p className="truncate text-xs text-muted-foreground" title={question}>
@@ -60,7 +60,7 @@ export function AnswerGraph({ reply, question, onClose }: { reply: ChatResponse;
               <TopicPanel key={selected} graph={graph.data} topic={selected} sourceId={null} onSelect={setSelected} />
             </Card>
           ) : (
-            <div className="max-h-44 shrink-0 space-y-2 overflow-y-auto border-t p-3">
+            <div className="max-h-48 shrink-0 space-y-3 overflow-y-auto border-t p-4">
               <p className="text-xs text-muted-foreground">
                 Dark circles are named in the answer. Click a topic to see its links and the text behind it.
               </p>

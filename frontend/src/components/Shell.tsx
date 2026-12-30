@@ -61,14 +61,14 @@ export function Shell({
   return (
     <div className="flex min-h-svh bg-neutral-100 text-neutral-900">
       <aside className="sticky top-0 hidden h-svh w-60 shrink-0 flex-col border-r bg-white md:flex">
-        <div className="px-5 py-5">
+        <div className="px-5 py-4">
           <Logo />
         </div>
-        <div className="px-3 pb-3">
+        <div className="px-3 pb-4">
           <NewChatButton active={screen === 'chat' && chatId === null} onClick={onNewChat} />
         </div>
         <nav className="space-y-1 px-3 pb-5">
-          <p className="px-2 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+          <p className="px-2 pb-1.5 text-xs font-medium text-muted-foreground">
             Workspace
           </p>
           {nav.map(({ id, label, icon: Icon }) => (
@@ -77,7 +77,7 @@ export function Shell({
               href={`#/${id}`}
               aria-current={screen === id ? 'page' : undefined}
               className={cn(
-                'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors',
+                'flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors',
                 screen === id
                   ? 'bg-neutral-900 text-white'
                   : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900',
@@ -92,7 +92,7 @@ export function Shell({
         <div className="flex min-h-0 flex-1 flex-col px-3 pb-3">
           <ChatHistory current={chatId} onDeleted={onDeleted} />
         </div>
-        <div className="border-t p-3">
+        <div className="border-t p-2">
           <DropdownMenu>
             <DropdownMenuTrigger className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-neutral-100">
               <div className="flex size-8 items-center justify-center rounded-full bg-neutral-200 text-xs font-semibold">
@@ -128,7 +128,7 @@ export function Shell({
 
       <div className={cn('flex min-w-0 flex-1 flex-col', screen === 'chat' && 'h-svh')}>
         {/* Small screens: top bar instead of sidebar */}
-        <header className="flex items-center justify-between border-b bg-white px-4 py-3 md:hidden">
+        <header className="flex items-center justify-between border-b bg-white px-4 py-2 md:hidden">
           <Logo />
           <div className="flex gap-1">
             <button onClick={() => setHistoryOpen(true)} aria-label="Your chats" className="rounded-lg p-2 text-neutral-600">
@@ -166,14 +166,14 @@ export function Shell({
           </div>
         </header>
         {screen === 'chat' ? (
-          <main className="flex min-h-0 flex-1 flex-col">{children}</main>
+          <main key="chat" className="flex min-h-0 flex-1 animate-in flex-col duration-200 fade-in">{children}</main>
         ) : (
-          <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-8">{children}</main>
+          <main key={screen} className="mx-auto w-full max-w-7xl flex-1 animate-in p-4 duration-200 fade-in md:px-6 md:py-5">{children}</main>
         )}
       </div>
 
       {historyOpen && (
-        <div role="dialog" aria-label="Your chats" className="fixed inset-0 z-50 flex flex-col gap-4 bg-white p-4 md:hidden">
+        <div role="dialog" aria-label="Your chats" className="fixed inset-0 z-50 flex flex-col animate-in gap-4 bg-white p-4 duration-200 fade-in md:hidden">
           <div className="flex items-center gap-2">
             <NewChatButton
               active={false}
@@ -214,10 +214,10 @@ export function PageHeader({
   actions?: ReactNode
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>

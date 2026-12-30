@@ -57,61 +57,65 @@ function AddKnowledge() {
 
   return (
     <Card>
-      <CardContent className="space-y-4">
-        <button
-          type="button"
-          onClick={() => input.current?.click()}
-          onDragOver={(e) => {
-            e.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-          className={cn(
-            'flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-6 py-8 text-center transition-colors',
-            dragging ? 'border-neutral-900 bg-neutral-50' : 'border-neutral-200 hover:border-neutral-400',
-          )}
-        >
-          <span className="flex size-10 items-center justify-center rounded-full bg-neutral-100">
-            {upload.isPending ? <Loader2 className="size-5 animate-spin" /> : <Upload className="size-5" />}
-          </span>
-          <span className="text-sm font-medium">Click to upload or drag and drop</span>
-          <span className="text-xs text-muted-foreground">PDF, Word, Excel, PowerPoint, CSV, text or image · up to {MAX_MB} MB</span>
-        </button>
-        <input
-          ref={input}
-          type="file"
-          accept={ACCEPT}
-          multiple
-          hidden
-          onChange={(e) => {
-            upload.send(e.target.files)
-            e.target.value = ''
-          }}
-        />
-        <form onSubmit={findPages} className="flex flex-wrap gap-2">
-          <div className="relative min-w-60 flex-1">
-            <Link2 className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="Or add a website, e.g. https://yoursite.com"
-              className="pl-8"
-              aria-label="Website address"
-            />
-          </div>
-          <Button type="submit" disabled={!typed || busy}>
-            {find.isPending ? <Loader2 className="animate-spin" /> : <Globe />} Analyze website
-          </Button>
-          <Button
+      <CardContent className="space-y-3">
+        <div className="grid items-center gap-3 lg:grid-cols-[2fr_3fr] lg:gap-4">
+          <button
             type="button"
-            variant="outline"
-            disabled={!typed || busy}
-            onClick={() => addUrl.mutate(address, { onSuccess: () => setUrl('') })}
+            onClick={() => input.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setDragging(true)
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={onDrop}
+            className={cn(
+              'flex w-full items-center gap-3 rounded-xl border-2 border-dashed px-4 py-3 text-left transition-colors',
+              dragging ? 'border-neutral-900 bg-neutral-50' : 'border-neutral-200 hover:border-neutral-400',
+            )}
           >
-            {addUrl.isPending ? <Loader2 className="animate-spin" /> : <Plus />} Only this page
-          </Button>
-        </form>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-neutral-100">
+              {upload.isPending ? <Loader2 className="size-5 animate-spin" /> : <Upload className="size-5" />}
+            </span>
+            <span>
+            <span className="block text-sm font-medium">Click to upload or drag and drop</span>
+            <span className="block text-xs text-muted-foreground">PDF, Word, Excel, PowerPoint, CSV, text or image · up to{'\u00a0'}{MAX_MB}{'\u00a0'}MB</span>
+            </span>
+          </button>
+          <input
+            ref={input}
+            type="file"
+            accept={ACCEPT}
+            multiple
+            hidden
+            onChange={(e) => {
+              upload.send(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          <form onSubmit={findPages} className="flex flex-wrap gap-2">
+            <div className="relative min-w-52 flex-1">
+              <Link2 className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="Or add a website, e.g. https://yoursite.com"
+                className="pl-8"
+                aria-label="Website address"
+              />
+            </div>
+            <Button type="submit" disabled={!typed || busy}>
+              {find.isPending ? <Loader2 className="animate-spin" /> : <Globe />} Analyze website
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!typed || busy}
+              onClick={() => addUrl.mutate(address, { onSuccess: () => setUrl('') })}
+            >
+              {addUrl.isPending ? <Loader2 className="animate-spin" /> : <Plus />} Only this page
+            </Button>
+          </form>
+        </div>
         {find.isPending && (
           <p role="status" className="text-sm text-muted-foreground">
             Looking for the pages of this website…
@@ -154,7 +158,7 @@ function SourcesCard() {
         ) : sources.isError && !sources.data ? (
           <p className="text-sm text-destructive">{sources.error.message}</p>
         ) : list.length === 0 ? (
-          <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed p-5 text-center text-sm text-muted-foreground">
             No sources yet. Upload a price list, FAQ or product sheet to get started.
           </div>
         ) : (
@@ -207,7 +211,7 @@ function SiteRows({ group }: { group: SourceGroup }) {
             <Globe className="size-4 shrink-0 text-muted-foreground" />
             <span className="truncate font-medium">{group.label}</span>
             <span className="shrink-0 text-muted-foreground">{pages.length} pages</span>
-            <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground', open && 'rotate-90')} />
+            <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
           </button>
         </TableCell>
         <TableCell>

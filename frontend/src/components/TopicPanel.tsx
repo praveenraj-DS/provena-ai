@@ -35,7 +35,7 @@ export function TopicPanel({
         <Button size="xs" variant="ghost" className="-ml-2 justify-self-start" onClick={() => onSelect(null)}>
           <ArrowLeft /> All topics
         </Button>
-        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+        <CardTitle className="flex flex-wrap items-center gap-2">
           {node.name}
           <Badge variant="outline" className="capitalize">
             {node.type}

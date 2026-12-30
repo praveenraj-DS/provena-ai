@@ -1,10 +1,10 @@
-import { Loader2, Network, RefreshCw, Search } from 'lucide-react'
+import { ChevronDown, Loader2, Network, RefreshCw, Search } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 
 import { PageHeader } from '@/components/Shell'
 import { TopicPanel } from '@/components/TopicPanel'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBuildGraph, useGraph, useGraphSources } from '@/hooks/queries'
@@ -22,7 +22,8 @@ export function GraphScreen() {
   const anyBuilt = sources.some((s) => s.built_at)
 
   return (
-    <>
+    // On a large screen the drawing takes what is left of the window.
+    <div className="flex flex-col lg:h-[calc(100svh-2.5rem)]">
       <PageHeader
         title="Graph"
         description="The topics in your documents and how they are linked. Click one to see the text behind it."
@@ -36,7 +37,7 @@ export function GraphScreen() {
       ) : sources.length === 0 ? (
         <Empty>No documents yet. Add one under Knowledge first.</Empty>
       ) : (
-        <div className="space-y-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
           <BuildCard overview={overview.data} />
           {anyBuilt && (
             <Explorer
@@ -49,13 +50,13 @@ export function GraphScreen() {
           )}
         </div>
       )}
-    </>
+    </div>
   )
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-lg border border-dashed bg-white p-8 text-center text-sm text-muted-foreground">
+    <div className="rounded-lg border border-dashed bg-white p-5 text-center text-sm text-muted-foreground">
       {children}
     </div>
   )
@@ -63,10 +64,24 @@ function Empty({ children }: { children: React.ReactNode }) {
 
 function BuildCard({ overview }: { overview: GraphOverview }) {
   const { sources, auto_limit: limit, auto_left: left } = overview
+  const built = sources.filter((s) => s.status === 'ready').length
+  // Folded once every graph is built, to leave the room to the drawing.
+  const [chosen, setChosen] = useState<boolean | null>(null)
+  const open = chosen ?? built < sources.length
   return (
-    <Card>
+    <Card size="sm" className="shrink-0">
       <CardHeader>
-        <CardTitle>Documents</CardTitle>
+        <CardTitle>
+          Documents{' '}
+          <span className="font-normal text-muted-foreground">
+            ({built} of {sources.length} with a graph)
+          </span>
+        </CardTitle>
+        <CardAction>
+          <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setChosen(!open)}>
+            {open ? 'Hide' : 'Show'} <ChevronDown className={cn('transition-transform', open && 'rotate-180')} />
+          </Button>
+        </CardAction>
         {limit > 0 && (
           <CardDescription>
             New documents get a graph by themselves, up to {limit} AI requests a day so the chat keeps working.{' '}
@@ -74,11 +89,13 @@ function BuildCard({ overview }: { overview: GraphOverview }) {
           </CardDescription>
         )}
       </CardHeader>
-      <CardContent className="max-h-96 divide-y overflow-y-auto">
-        {sources.map((s) => (
-          <BuildRow key={s.source_id} source={s} />
-        ))}
-      </CardContent>
+      {open && (
+        <CardContent className="max-h-40 animate-in divide-y overflow-y-auto duration-200 fade-in">
+          {sources.map((s) => (
+            <BuildRow key={s.source_id} source={s} />
+          ))}
+        </CardContent>
+      )}
     </Card>
   )
 }
@@ -89,7 +106,7 @@ function BuildRow({ source: s }: { source: SourceGraph }) {
   const left = s.status === 'failed' ? s.requests - s.done : s.requests
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+    <div className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
       <div className="min-w-0">
         <p className="truncate text-sm font-medium">{s.doc_name}</p>
         <p className={cn('text-xs', s.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>
@@ -144,12 +161,12 @@ function Explorer({
   const graph = useGraph(sourceId)
   const [selected, setSelected] = useState<string | null>(null)
 
-  if (graph.isPending) return <Skeleton className="h-[560px]" />
+  if (graph.isPending) return <Skeleton className="min-h-80 flex-1" />
   if (graph.isError && !graph.data) return <p className="text-sm text-destructive">{graph.error.message}</p>
   const { nodes, edges, total_nodes: total } = graph.data
 
   return (
-    <div className="space-y-2">
+    <div className="flex flex-1 flex-col gap-2.5 lg:min-h-72">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {sources.length > 1 ? (
           <select
@@ -176,13 +193,13 @@ function Explorer({
       {nodes.length === 0 ? (
         <Empty>No topics were found in this document.</Empty>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-          <div className="relative h-[420px] overflow-hidden rounded-xl border bg-white lg:h-[600px]">
+        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_340px] lg:grid-rows-[minmax(0,1fr)]">
+          <div className="relative h-[360px] overflow-hidden rounded-xl border bg-white lg:h-auto">
             <Suspense fallback={<Skeleton className="absolute inset-0" />}>
               <GraphCanvas graph={graph.data} selected={selected} onSelect={setSelected} />
             </Suspense>
           </div>
-          <Card className="lg:h-[600px]">
+          <Card size="sm" className="max-h-[420px] lg:max-h-none">
             {selected ? (
               <TopicPanel key={selected} graph={graph.data} topic={selected} sourceId={sourceId} onSelect={setSelected} />
             ) : (

@@ -102,10 +102,10 @@ function Page({ title, description, children }: { title: string; description: st
         <CardHeader className="gap-3">
           <Logo />
           <div className="space-y-1">
-            <CardTitle className="text-lg">
+            <CardTitle className="text-xl">
               <h1>{title}</h1>
             </CardTitle>
-            <CardDescription>{description}</CardDescription>
+            <CardDescription className="text-sm">{description}</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">{children}</CardContent>

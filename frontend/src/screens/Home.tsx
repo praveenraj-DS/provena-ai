@@ -103,20 +103,20 @@ function Stat({
   href?: string
 }) {
   const body = (
-    <Card className="h-full transition-shadow hover:shadow-sm">
-      <CardContent className="space-y-3">
-        <div className="flex items-center justify-between text-sm text-muted-foreground">
-          {label}
-          <span className="flex size-8 items-center justify-center rounded-lg bg-neutral-100 text-neutral-700">
-            {icon}
-          </span>
+    <Card size="sm" className="h-full transition-shadow hover:shadow-sm">
+      <CardContent className="flex items-center gap-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-700">
+          {icon}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">{label}</p>
+          <p className="text-xs text-muted-foreground">{loading ? '\u00a0' : note}</p>
         </div>
         {loading ? (
-          <Skeleton className="h-8 w-16" />
+          <Skeleton className="h-8 w-10" />
         ) : (
-          <p className="text-3xl font-semibold tabular-nums">{value}</p>
+          <p className="text-2xl font-semibold tabular-nums">{value}</p>
         )}
-        <p className="text-xs text-muted-foreground">{loading ? '\u00a0' : note}</p>
       </CardContent>
     </Card>
   )
@@ -165,7 +165,7 @@ function Activity({ sources, leads }: { sources: Source[]; leads: Lead[] }) {
 
   if (events.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+      <div className="rounded-lg border border-dashed p-5 text-center text-sm text-muted-foreground">
         Nothing yet. Start by{' '}
         <a href="#/knowledge" className="font-medium text-foreground underline underline-offset-4">
           adding your first document
@@ -178,7 +178,7 @@ function Activity({ sources, leads }: { sources: Source[]; leads: Lead[] }) {
   return (
     <ul className="divide-y">
       {events.map((e, i) => (
-        <li key={i} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+        <li key={i} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
           <span className="mt-0.5">{e.icon}</span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm">{e.text}</p>

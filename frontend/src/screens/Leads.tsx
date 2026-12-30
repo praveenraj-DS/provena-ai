@@ -76,7 +76,7 @@ export function LeadsScreen() {
           ) : leads.isError && !leads.data ? (
             <p className="text-sm text-destructive">{leads.error.message}</p>
           ) : rows.length === 0 ? (
-            <div className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
+            <div className="rounded-lg border border-dashed p-5 text-center text-sm text-muted-foreground">
               {search || hotOnly
                 ? 'No leads match.'
                 : 'No leads yet. Try it: ask about a price in the chat, then fill in the contact form.'}
@@ -132,13 +132,13 @@ function LeadSheet({ lead, onClose }: { lead: Lead | null; onClose: () => void }
         {lead && (
           <>
             <SheetHeader>
-              <SheetTitle className="text-xl">{lead.name}</SheetTitle>
+              <SheetTitle>{lead.name}</SheetTitle>
               <SheetDescription>
                 First contact {timeAgo(lead.created_at)} · updated {timeAgo(lead.updated_at)}
               </SheetDescription>
             </SheetHeader>
-            <div className="space-y-6 px-4">
-              <ScoreBadge score={lead.score} className="h-6 px-2.5 text-sm" />
+            <div className="space-y-5 px-4">
+              <ScoreBadge score={lead.score} className="h-6 px-2.5" />
               <div className="space-y-3 text-sm">
                 <a href={`mailto:${lead.email}`} className="flex items-center gap-3 hover:underline">
                   <Mail className="size-4 text-muted-foreground" /> {lead.email}
@@ -154,7 +154,7 @@ function LeadSheet({ lead, onClose }: { lead: Lead | null; onClose: () => void }
                 )}
               </div>
               <div className="space-y-1.5">
-                <p className="flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <Sparkles className="size-3.5" /> Interested in
                 </p>
                 <p className="rounded-lg bg-neutral-50 p-3 text-sm">{lead.interest ?? 'Not stated'}</p>

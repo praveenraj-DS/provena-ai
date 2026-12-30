@@ -43,7 +43,7 @@ export function SettingsScreen() {
       ) : saved.isError ? (
         <p className="text-sm text-destructive">{saved.error.message}</p>
       ) : (
-        <Skeleton className="h-96 max-w-2xl" />
+        <Skeleton className="h-96" />
       )}
     </>
   )
@@ -62,123 +62,127 @@ function SettingsForm({ saved }: { saved: AssistantSettings }) {
   }
 
   return (
-    <Card className="max-w-2xl">
+    <Card>
       <CardContent>
-        <form onSubmit={submit} className="space-y-7">
-          <Field id="business" label="Name" hint="Who your assistant speaks for: a company, a school, a team or just you.">
-            <Input
-              id="business"
-              value={form.business_name}
-              onChange={(e) => setForm({ ...form, business_name: e.target.value })}
-              placeholder="Your name or organization"
-              maxLength={80}
-            />
-          </Field>
-
-          <fieldset className="space-y-1.5">
-            <legend className="text-sm font-medium">Tone</legend>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {TONES.map((t) => (
-                <label
-                  key={t.id}
-                  className={cn(
-                    'cursor-pointer rounded-lg border p-3 has-focus-visible:ring-3 has-focus-visible:ring-ring/50',
-                    form.tone === t.id ? 'border-neutral-900 bg-neutral-50' : 'hover:border-neutral-400',
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name="tone"
-                    className="sr-only"
-                    checked={form.tone === t.id}
-                    onChange={() => setForm({ ...form, tone: t.id })}
-                  />
-                  <span className="block text-sm font-medium">{t.label}</span>
-                  <span className="block text-xs text-muted-foreground">{t.example}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-
-          <Field
-            id="greeting"
-            label="Greeting message"
-            hint="Shown when a new chat opens, and the reply when someone says hello. Pick one or write your own; leave empty for the usual one."
-          >
-            <Textarea
-              id="greeting"
-              value={form.greeting}
-              onChange={(e) => setForm({ ...form, greeting: e.target.value })}
-              placeholder="Hello! Ask me anything about these documents."
-              maxLength={200}
-            />
-            <Suggestions
-              label="Suggested greetings"
-              options={GREETINGS}
-              value={form.greeting}
-              onPick={(greeting) => setForm({ ...form, greeting })}
-            />
-          </Field>
-
-          <Field
-            id="fallback"
-            label="Fallback message"
-            hint="The reply when your documents don't have the answer. Pick one or write your own; leave empty for the usual one."
-          >
-            <Textarea
-              id="fallback"
-              value={form.fallback}
-              onChange={(e) => setForm({ ...form, fallback: e.target.value })}
-              placeholder="Sorry, I don't have that information. Please try asking in another way."
-              maxLength={400}
-            />
-            <Suggestions
-              label="Suggested fallback messages"
-              options={FALLBACKS}
-              value={form.fallback}
-              onPick={(fallback) => setForm({ ...form, fallback })}
-            />
-          </Field>
-
-          <Field
-            id="starter-0"
-            label="Starter questions"
-            hint="Buttons shown when a new chat opens and you have documents. Leave them empty to get suggestions from your documents."
-          >
-            <div className="space-y-2">
-              {starters.map((q, i) => (
+        <form onSubmit={submit} className="space-y-5">
+          <div className="grid gap-x-10 gap-y-5 lg:grid-cols-2">
+            <div className="space-y-5">
+              <Field id="business" label="Name" hint="Who your assistant speaks for: a company, a school, a team or just you.">
                 <Input
-                  key={i}
-                  id={`starter-${i}`}
-                  aria-label={`Starter question ${i + 1}`}
-                  value={q}
-                  onChange={(e) =>
-                    setForm({ ...form, starter_questions: starters.map((old, n) => (n === i ? e.target.value : old)) })
-                  }
-                  placeholder={i === 0 ? 'What is this document about?' : `Question ${i + 1} (optional)`}
-                  maxLength={150}
+                  id="business"
+                  value={form.business_name}
+                  onChange={(e) => setForm({ ...form, business_name: e.target.value })}
+                  placeholder="Your name or organization"
+                  maxLength={80}
                 />
-              ))}
-            </div>
-          </Field>
+              </Field>
 
-          <Field
-            id="instructions"
-            label="Own instructions"
-            hint="What to mention or avoid. Your assistant still answers only from your documents and quick answers."
-          >
-            <Textarea
-              id="instructions"
-              value={form.instructions}
-              onChange={(e) => setForm({ ...form, instructions: e.target.value })}
-              placeholder="Use simple words and give a short example."
-              maxLength={MAX_INSTRUCTIONS}
-              className="min-h-28"
-            />
-            <p className="text-right text-xs text-muted-foreground tabular-nums">
-              {form.instructions.length} / {MAX_INSTRUCTIONS}
-            </p>
-          </Field>
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">Tone</legend>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {TONES.map((t) => (
+                    <label
+                      key={t.id}
+                      className={cn(
+                        'cursor-pointer rounded-lg border px-3 py-2 transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring/50',
+                        form.tone === t.id ? 'border-neutral-900 bg-neutral-50' : 'hover:border-neutral-400',
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="tone"
+                        className="sr-only"
+                        checked={form.tone === t.id}
+                        onChange={() => setForm({ ...form, tone: t.id })}
+                      />
+                      <span className="block text-sm font-medium">{t.label}</span>
+                      <span className="block text-xs text-muted-foreground">{t.example}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <Field
+                id="starter-0"
+                label="Starter questions"
+                hint="Buttons in a new chat. Leave empty to get suggestions from your documents."
+              >
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {starters.map((q, i) => (
+                    <Input
+                      key={i}
+                      id={`starter-${i}`}
+                      aria-label={`Starter question ${i + 1}`}
+                      value={q}
+                      onChange={(e) =>
+                        setForm({ ...form, starter_questions: starters.map((old, n) => (n === i ? e.target.value : old)) })
+                      }
+                      placeholder={i === 0 ? 'What is this document about?' : `Question ${i + 1} (optional)`}
+                      maxLength={150}
+                    />
+                  ))}
+                </div>
+              </Field>
+
+              <Field
+                id="instructions"
+                label="Own instructions"
+                hint={`What to mention or avoid. Answers still come only from your knowledge. ${form.instructions.length} / ${MAX_INSTRUCTIONS}`}
+              >
+                <Textarea
+                  id="instructions"
+                  value={form.instructions}
+                  onChange={(e) => setForm({ ...form, instructions: e.target.value })}
+                  placeholder="Use simple words and give a short example."
+                  maxLength={MAX_INSTRUCTIONS}
+                  className="min-h-20"
+                />
+              </Field>
+            </div>
+            <div className="space-y-5">
+              <Field
+                id="greeting"
+                label="Greeting message"
+                hint="Opens a new chat, and answers a hello. Leave empty for the usual one."
+              >
+                <Textarea
+                  id="greeting"
+                  value={form.greeting}
+                  onChange={(e) => setForm({ ...form, greeting: e.target.value })}
+                  placeholder="Hello! Ask me anything about these documents."
+                  maxLength={200}
+                  className="min-h-14"
+                />
+                <Suggestions
+                  label="Suggested greetings"
+                  options={GREETINGS}
+                  value={form.greeting}
+                  onPick={(greeting) => setForm({ ...form, greeting })}
+                />
+              </Field>
+
+              <Field
+                id="fallback"
+                label="Fallback message"
+                hint="Said when your documents don't have the answer. Leave empty for the usual one."
+              >
+                <Textarea
+                  id="fallback"
+                  value={form.fallback}
+                  onChange={(e) => setForm({ ...form, fallback: e.target.value })}
+                  placeholder="Sorry, I don't have that information. Please try asking in another way."
+                  maxLength={400}
+                  className="min-h-14"
+                />
+                <Suggestions
+                  label="Suggested fallback messages"
+                  options={FALLBACKS}
+                  value={form.fallback}
+                  onPick={(fallback) => setForm({ ...form, fallback })}
+                />
+              </Field>
+            </div>
+          </div>
 
           <div className="flex items-center gap-3">
             <Button type="submit" disabled={!changed || save.isPending}>
@@ -215,7 +219,7 @@ function Suggestions({
             aria-pressed={picked}
             onClick={() => onPick(text)}
             className={cn(
-              'rounded-lg border px-3 py-2 text-left text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+              'rounded-lg border px-3 py-2 text-left text-xs transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
               picked ? 'border-neutral-900 bg-neutral-50' : 'text-neutral-600 hover:border-neutral-400 hover:text-neutral-900',
             )}
           >
@@ -229,7 +233,7 @@ function Suggestions({
 
 function Field({ id, label, hint, children }: { id: string; label: string; hint: string; children: ReactNode }) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
       {children}
       <p className="text-xs text-muted-foreground">{hint}</p>

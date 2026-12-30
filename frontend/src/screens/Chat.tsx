@@ -75,6 +75,7 @@ function messagesOf(chat?: SavedChat): Message[] {
 function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: SavedChat }) {
   const queryClient = useQueryClient()
   const [messages, setMessages] = useState<Message[]>(() => messagesOf(saved))
+  const [old] = useState(messages.length) // already there when the chat was opened: these don't move
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   // Sent or "Not now": asked once per conversation is enough, and not again for an old one.
@@ -124,8 +125,9 @@ function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: Sav
 
   useEffect(() => {
     // The contact form is tall: start at the question, so the answer stays in view.
-    if (offerLead) lastAsked.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    else end.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    if (offerLead) lastAsked.current?.scrollIntoView({ behavior, block: 'start' })
+    else end.current?.scrollIntoView({ behavior, block: 'nearest' })
   }, [messages, busy, offerLead])
 
   function scopeLabel() {
@@ -219,19 +221,19 @@ function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: Sav
 
   if (messages.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-4 pb-[12vh]">
+      <div className="flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-4 pb-[8vh]">
         {assistant.data?.greeting ? (
-          <h1 className="max-w-2xl text-center text-2xl tracking-tight break-words whitespace-pre-wrap md:text-3xl">
+          <h1 className="max-w-3xl text-center text-2xl font-semibold tracking-tight break-words whitespace-pre-wrap">
             {assistant.data.greeting}
           </h1>
         ) : (
           // Kept hidden while the settings load, so the text does not change in front of them.
-          <h1 className={cn('text-center text-3xl tracking-tight md:text-4xl', assistant.isPending && 'invisible')}>
+          <h1 className={cn('text-center text-2xl font-semibold tracking-tight', assistant.isPending && 'invisible')}>
             {greeting()}
             {name ? `, ${name.split(' ')[0]}` : ''}
           </h1>
         )}
-        <div className="w-full max-w-2xl space-y-2">
+        <div className="w-full max-w-3xl space-y-2">
           {composer}
           {uploads}
         </div>
@@ -240,13 +242,13 @@ function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: Sav
         ) : noSources ? (
           <UploadPrompt onUpload={chooseFiles} uploading={upload.isPending} />
         ) : (
-          <div className="flex max-w-2xl flex-wrap justify-center gap-2">
+          <div className="flex max-w-3xl flex-wrap justify-center gap-2">
             {starters.map((q) => (
               <button
                 key={q}
                 onClick={() => ask(q)}
                 disabled={noneSelected}
-                className="rounded-full border bg-white px-4 py-2 text-sm hover:border-neutral-400 disabled:opacity-60"
+                className="rounded-full border bg-white px-3 py-1.5 text-sm transition-colors hover:border-neutral-400 disabled:opacity-60"
               >
                 {q}
               </button>
@@ -261,9 +263,9 @@ function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: Sav
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
+          <div className="mx-auto max-w-3xl space-y-6 px-4 py-5">
             {messages.map((m, i) => (
-              <div key={i} ref={m.role === 'user' ? lastAsked : undefined} className="scroll-mt-4">
+              <div key={i} ref={m.role === 'user' ? lastAsked : undefined} className={cn('scroll-mt-4', i >= old && 'animate-in duration-200 fade-in slide-in-from-bottom-2')}>
                 <MessageView
                   message={m}
                   topicsOpen={topicsOpen && i === topicsIndex}
@@ -293,8 +295,13 @@ function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: Sav
               <UploadPrompt onUpload={chooseFiles} uploading={upload.isPending} />
             )}
             {busy && (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" /> {noSources ? 'Thinking…' : 'Searching your documents…'}
+              <div role="status" className="flex animate-in items-center gap-2 text-sm text-muted-foreground duration-200 fade-in">
+                <span aria-hidden className="flex gap-1">
+                  {[0, 150, 300].map((ms) => (
+                    <span key={ms} className="dot size-1.5 rounded-full bg-neutral-500" style={{ animationDelay: `${ms}ms` }} />
+                  ))}
+                </span>
+                {noSources ? 'Thinking' : 'Searching your documents'}
               </div>
             )}
             <div ref={end} />
@@ -329,7 +336,7 @@ function openers(ready: Source[]): string[] {
 /** Shown while there are no documents: what the chat becomes with them. */
 function UploadPrompt({ onUpload, uploading }: { onUpload: () => void; uploading: boolean }) {
   return (
-    <div className="w-full max-w-2xl rounded-2xl border border-dashed border-neutral-300 bg-white p-5 text-center">
+    <div className="w-full max-w-3xl animate-in rounded-2xl border border-dashed border-neutral-300 bg-white p-4 duration-200 fade-in text-center">
       <p className="text-sm font-medium">Get answers from your own documents</p>
       <p className="mt-1 text-sm text-muted-foreground">
         You can ask me anything now. Upload a file, and I&apos;ll answer from it and show you the exact source.
@@ -410,7 +417,7 @@ function Composer({
         e.preventDefault()
         onSend()
       }}
-      className="rounded-3xl border bg-white p-3 shadow-sm focus-within:border-neutral-400"
+      className="rounded-3xl border bg-white p-2.5 shadow-sm transition-colors focus-within:border-neutral-400"
     >
       <textarea
         autoFocus
@@ -427,7 +434,7 @@ function Composer({
         rows={1}
         maxLength={2000}
         aria-label="Question"
-        className="field-sizing-content max-h-40 min-h-12 w-full resize-none bg-transparent px-2 py-1 text-base outline-none placeholder:text-muted-foreground"
+        className="field-sizing-content max-h-40 min-h-9 w-full resize-none bg-transparent px-2 py-1 text-base md:text-sm outline-none placeholder:text-muted-foreground"
       />
       {warning && <p className="px-2 pb-1 text-xs text-amber-700">{warning}</p>}
       <div className="flex items-center gap-1">
@@ -512,7 +519,7 @@ function SourcePicker({
               <span className="truncate" title={label}>
                 {label}
               </span>
-              <span className="ml-auto shrink-0 pl-2 text-[10px] text-muted-foreground uppercase">
+              <span className="ml-auto shrink-0 pl-2 text-xs text-muted-foreground uppercase">
                 {site ? `${sources.length} pages` : sources[0].source_type}
               </span>
             </DropdownMenuCheckboxItem>
@@ -548,16 +555,18 @@ function LeadForm({
   }
 
   return (
-    <form onSubmit={submit} className="max-w-md space-y-2 rounded-xl border bg-white p-3">
+    <form onSubmit={submit} className="max-w-xl animate-in space-y-3 rounded-xl border bg-white p-4 duration-200 fade-in slide-in-from-bottom-2">
       <p className="text-sm font-medium">{title}</p>
-      <Input name="name" placeholder="Name" aria-label="Name" required maxLength={100} />
-      <Input name="email" type="email" placeholder="Email" aria-label="Email" required />
-      <Input name="phone" type="tel" placeholder="Phone (optional)" aria-label="Phone (optional)" />
-      <Input
-        name="interest"
-        placeholder="Interested in (optional)"
-        aria-label="Interested in (optional)"
-      />
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Input name="name" placeholder="Name" aria-label="Name" required maxLength={100} />
+        <Input name="email" type="email" placeholder="Email" aria-label="Email" required />
+        <Input name="phone" type="tel" placeholder="Phone (optional)" aria-label="Phone (optional)" />
+        <Input
+          name="interest"
+          placeholder="Interested in (optional)"
+          aria-label="Interested in (optional)"
+        />
+      </div>
       {send.error && <p className="text-xs text-destructive">{send.error.message}</p>}
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={send.isPending}>
@@ -587,7 +596,7 @@ function MessageView({
         <p className="max-w-[85%] rounded-2xl rounded-br-sm bg-neutral-900 px-3.5 py-2 text-sm whitespace-pre-wrap text-white">
           {m.text}
         </p>
-        {m.scope && <span className="text-[10px] text-muted-foreground">{m.scope}</span>}
+        {m.scope && <span className="text-xs text-muted-foreground">{m.scope}</span>}
       </div>
     )
   }
@@ -608,9 +617,9 @@ function MessageView({
   // Only a real "not found" is greyed out.
   const plain = reply.intent === 'smalltalk' || reply.intent === 'general'
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <div
-        className={cn('text-[15px]', !reply.found && !plain && 'text-muted-foreground')}
+        className={cn('text-sm', !reply.found && !plain && 'text-muted-foreground')}
       >
         <Answer text={reply.answer} />
       </div>
@@ -654,14 +663,16 @@ function Citations({ citations }: { citations: Citation[] }) {
         ))}
       </div>
       {active && (
-        <blockquote className="rounded-lg border-l-2 border-neutral-900 bg-white px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap text-neutral-700">
-          {active.snippet ?? 'No preview available.'}
-          {active.url && (
-            <a href={active.url} target="_blank" rel="noreferrer" className="mt-1 block underline">
-              Open page
-            </a>
-          )}
-        </blockquote>
+        <div key={open} className="reveal">
+          <blockquote className="rounded-lg border-l-2 border-neutral-900 bg-white px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap text-neutral-700">
+            {active.snippet ?? 'No preview available.'}
+            {active.url && (
+              <a href={active.url} target="_blank" rel="noreferrer" className="mt-1 block underline">
+                Open page
+              </a>
+            )}
+          </blockquote>
+        </div>
       )}
     </div>
   )

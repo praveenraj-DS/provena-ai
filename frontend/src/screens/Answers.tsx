@@ -30,7 +30,7 @@ export function AnswersScreen() {
         }
       />
       {open === 'new' && (
-        <Card className="mb-4">
+        <Card className="mb-4 animate-in duration-200 fade-in slide-in-from-top-2">
           <CardHeader>
             <CardTitle>New answer</CardTitle>
           </CardHeader>
@@ -44,7 +44,7 @@ export function AnswersScreen() {
       ) : !answers.data ? (
         <Skeleton className="h-40" />
       ) : (
-        <div className="space-y-4">
+        <div className="grid items-start gap-4 xl:grid-cols-2">
           <Card>
             <CardHeader>
               <CardTitle>Questions without an answer</CardTitle>
@@ -149,7 +149,7 @@ function QuickRow({ item, open, onOpen, onClose }: RowProps & { item: QuickAnswe
     <li className="flex flex-wrap items-start gap-2 py-3 first:pt-0 last:pb-0">
       <div className="min-w-48 flex-1">
         <p className="text-sm font-medium break-words">{item.question}</p>
-        <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">{item.answer}</p>
+        <p className="mt-0.5 text-sm break-words whitespace-pre-wrap text-muted-foreground">{item.answer}</p>
       </div>
       {confirming ? (
         <>
@@ -202,7 +202,7 @@ function AnswerForm({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3">
+    <form onSubmit={submit} className="animate-in space-y-3 duration-200 fade-in">
       <div className="space-y-1.5">
         <Label htmlFor="question">Question</Label>
         <Input
@@ -243,7 +243,7 @@ function AnswerForm({
 
 function Empty({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+    <div className="flex flex-col items-center gap-1.5 rounded-lg border border-dashed p-5 text-center text-sm text-muted-foreground">
       <MessageCircleQuestion className="size-5" />
       <p>{children}</p>
     </div>
