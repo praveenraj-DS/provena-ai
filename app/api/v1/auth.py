@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, Field
 
+from app.clients import neo4j
 from app.core.config import get_settings
 from app.core.errors import NotFound, RateLimited, Unauthorized
 from app.core.rate_limit import client_ip
@@ -15,6 +16,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 class SessionInfo(BaseModel):
     google_client_id: str | None  # None: Google sign-in is not set up
     user: SessionUser | None
+    graph: bool  # False: Neo4j is not set up, so the console hides the Graph screen
 
 
 class GoogleSignIn(BaseModel):
@@ -26,7 +28,7 @@ async def get_session(request: Request) -> SessionInfo:
     """What the console needs to choose its first screen. Public."""
     settings = get_settings()
     return SessionInfo(google_client_id=settings.google_client_id or None,
-                       user=session_user(request, settings))
+                       user=session_user(request, settings), graph=neo4j.is_configured())
 
 
 # Not async: checking the token may wait for Google, so it runs in a thread.

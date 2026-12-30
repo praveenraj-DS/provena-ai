@@ -71,6 +71,8 @@ export interface SessionUser {
 }
 
 export interface SessionInfo {
+  /** false: the Graph screen is not set up on this server, so it is hidden. */
+  graph: boolean
   /** null: Google sign-in is not set up on this server. */
   google_client_id: string | null
   user: SessionUser | null
@@ -155,7 +157,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   try {
     res = await fetch(path, { ...init, headers })
   } catch {
-    throw new ApiError(0, 'network_error', 'Cannot reach the Provena API. Is the server running?')
+    throw new ApiError(0, 'network_error', 'Cannot reach Provena right now. Check your connection and try again.')
   }
   if (res.status === 204) return undefined as T
 

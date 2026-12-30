@@ -96,7 +96,8 @@ server can still read everything in the databases, and all spaces share the dail
 
 ### Knowledge graph (optional)
 The **Graph** screen shows the topics in your documents and how they are linked. Click a topic or a
-link to see the text it came from. Chat does not use the graph, and works without it.
+link to see the text it came from. Chat does not use the graph, and works without it. The screen stays
+hidden until the settings below are filled in.
 Every link is backed by words from the document, shown highlighted. "Mentioned with" means the text
 names both but does not say how they are related.
 

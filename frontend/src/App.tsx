@@ -27,16 +27,22 @@ export default function App() {
   const [signedIn, setSignedIn] = useState<SignedIn>(() => (adminKey.get() ? 'key' : null))
   // undefined: still asking the server; null: only the admin key can be used.
   const [clientId, setClientId] = useState<string | null | undefined>(undefined)
+  // undefined: still asking the server.
+  const [graph, setGraph] = useState<boolean | undefined>(undefined)
   const [login, setLogin] = useState<LoginState>({ name: 'ready' })
   const [screen, setScreen] = useState<Screen>(screenFromHash)
 
   useEffect(() => {
     api.session().then(
-      ({ google_client_id, user }) => {
+      ({ google_client_id, user, graph }) => {
+        setGraph(graph)
         setClientId(google_client_id)
         if (user) setSignedIn((current) => current ?? user)
       },
-      () => setClientId(null),
+      () => {
+        setGraph(false)
+        setClientId(null)
+      },
     )
   }, [])
 
@@ -119,12 +125,15 @@ export default function App() {
     setSignedIn(null)
   }
 
+  // An old link or bookmark to a screen that is switched off opens Home.
+  const shown = screen === 'graph' && graph === false ? 'home' : screen
+
   return (
-    <Shell screen={screen} user={signedIn === 'key' ? undefined : signedIn} onSignOut={signOut}>
-      {screen === 'home' && <HomeScreen />}
-      {screen === 'knowledge' && <KnowledgeScreen />}
-      {screen === 'graph' && <GraphScreen />}
-      {screen === 'leads' && <LeadsScreen />}
+    <Shell screen={shown} graph={graph === true} user={signedIn === 'key' ? undefined : signedIn} onSignOut={signOut}>
+      {shown === 'home' && <HomeScreen />}
+      {shown === 'knowledge' && <KnowledgeScreen />}
+      {shown === 'graph' && graph && <GraphScreen />}
+      {shown === 'leads' && <LeadsScreen />}
     </Shell>
   )
 }

@@ -26,16 +26,20 @@ const NAV: { id: Screen; label: string; icon: typeof Home; hint: string }[] = [
 
 export function Shell({
   screen,
+  graph,
   user,
   onSignOut,
   children,
 }: {
   screen: Screen
+  /** Whether the Graph screen is set up on this server. */
+  graph: boolean
   /** Absent when signed in with the admin key. */
   user?: SessionUser
   onSignOut: () => void
   children: ReactNode
 }) {
+  const nav = NAV.filter((item) => item.id !== 'graph' || graph)
   const health = useHealth()
   const mongoUp = health.data?.mongo === 'up'
   const apiUp = health.isSuccess
@@ -50,7 +54,7 @@ export function Shell({
           <p className="px-2 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
             Workspace
           </p>
-          {NAV.map(({ id, label, icon: Icon }) => (
+          {nav.map(({ id, label, icon: Icon }) => (
             <a
               key={id}
               href={`#/${id}`}
@@ -82,7 +86,7 @@ export function Shell({
                       mongoUp ? 'bg-emerald-500' : apiUp ? 'bg-amber-500' : 'bg-red-500',
                     )}
                   />
-                  {mongoUp ? 'All systems up' : apiUp ? 'Database down' : 'API unreachable'}
+                  {mongoUp ? 'All systems up' : apiUp ? 'Having trouble, please try later' : 'Cannot connect'}
                 </p>
               </div>
               <ChevronsUpDown className="size-4 text-muted-foreground" />
@@ -90,7 +94,7 @@ export function Shell({
             <DropdownMenuContent side="top" align="start" className="w-52">
               {user && <DropdownMenuLabel className="break-all">{user.email}</DropdownMenuLabel>}
               <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-                {health.data?.app ?? 'Provena AI'} · database {health.data?.mongo ?? 'unknown'}
+                {health.data?.app ?? 'Provena AI'}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={onSignOut}>
@@ -106,7 +110,7 @@ export function Shell({
         <header className="flex items-center justify-between border-b bg-white px-4 py-3 md:hidden">
           <Logo />
           <div className="flex gap-1">
-            {NAV.map(({ id, icon: Icon, label }) => (
+            {nav.map(({ id, icon: Icon, label }) => (
               <a
                 key={id}
                 href={`#/${id}`}

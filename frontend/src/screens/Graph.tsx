@@ -32,10 +32,7 @@ export function GraphScreen() {
       ) : overview.isError && !overview.data ? (
         <p className="text-sm text-destructive">{overview.error.message}</p>
       ) : !overview.data.configured ? (
-        <Empty>
-          The graph is not set up on this server. Add <code>NEO4J_URI</code>, <code>NEO4J_USERNAME</code> and{' '}
-          <code>NEO4J_PASSWORD</code> to its settings.
-        </Empty>
+        <Empty>The graph is not available right now.</Empty>
       ) : sources.length === 0 ? (
         <Empty>No documents yet. Add one under Knowledge first.</Empty>
       ) : (

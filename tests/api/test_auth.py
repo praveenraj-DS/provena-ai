@@ -49,7 +49,7 @@ def test_approved_account_gets_in_and_signs_out(client, google):
     assert "httponly" in cookie and "samesite=strict" in cookie
     assert client.get(PING).status_code == 200
     assert client.get("/api/v1/auth/session").json() == {
-        "google_client_id": CLIENT_ID, "user": {"email": OWNER, "name": "The Owner"}}
+        "google_client_id": CLIENT_ID, "user": {"email": OWNER, "name": "The Owner"}, "graph": False}
     assert client.post("/api/v1/auth/logout").status_code == 204
     assert client.get(PING).status_code == 401
 
@@ -129,9 +129,15 @@ def test_expired_sessions_do_not_lock_the_office_out(client, google):
 
 
 def test_off_unless_configured(client, admin_headers):
-    assert client.get("/api/v1/auth/session").json() == {"google_client_id": None, "user": None}
+    assert client.get("/api/v1/auth/session").json() == {
+        "google_client_id": None, "user": None, "graph": False}
     assert sign_in(client, "anything").status_code == 404
     assert client.get(PING, headers=admin_headers).status_code == 200
+
+
+def test_console_is_told_when_the_graph_is_set_up(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "neo4j_uri", "neo4j+s://example.test")
+    assert client.get("/api/v1/auth/session").json()["graph"] is True
 
 
 def test_admin_key_still_works_with_google_on(client, google, admin_headers):

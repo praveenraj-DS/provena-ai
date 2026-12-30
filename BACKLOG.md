@@ -8,8 +8,8 @@ Enhancements are discussed and agreed here before any code is written.
   Admin key stays as a backup until login is confirmed working. Status: built; confirm on the live site, then retire the admin key as the daily sign-in.
 
 - **Private spaces.** Each signed-in person has their own documents, chat, graph and leads.
-  Status: built locally, not pushed yet.
-- **Step 1, better chat.** Status: built locally, not pushed yet.
+  Status: live since 2026-12-30.
+- **Step 1, better chat.** Status: live since 2026-12-30.
   - Follow-up questions: "and how much does it cost?" is understood from the questions before it.
   - Starter questions: visitors see what they can ask (`STARTER_QUESTIONS`).
   - More file types: Excel, PowerPoint and text files.
@@ -31,7 +31,7 @@ Enhancements are discussed and agreed here before any code is written.
   Google login for chat visitors. Would allow saved chat history, private documents and
   per-person limits. Chat stays open without login until then.
 
-## Knowledge graph (Neo4j): level 1 built, not pushed yet
+## Knowledge graph (Neo4j): level 1 live (needs the NEO4J_ values in Render)
 Idea from [Kotaemon](https://github.com/cinnamon/kotaemon) (which uses GraphRAG with local files, not Neo4j).
 - **Level 1, see it (done):** pull topics and links out of each source, store them in Neo4j, show them as
   nodes and edges in the console. Clicking one shows the passages it came from.
