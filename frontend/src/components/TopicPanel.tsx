@@ -13,16 +13,19 @@ import { cn } from '@/lib/utils'
 export function TopicPanel({
   graph,
   topic,
+  linked = null,
   sourceId,
   onSelect,
 }: {
   graph: Graph
   topic: string
+  /** Open on what links it to this other topic. */
+  linked?: string | null
   sourceId: string | null
   onSelect: (key: string | null) => void
 }) {
   // The linked topic whose shared passages are shown; null: the topic's own.
-  const [other, setOther] = useState<string | null>(null)
+  const [other, setOther] = useState<string | null>(linked)
   const passages = usePassages(topic, other, sourceId)
   const names = useMemo(() => new Map(graph.nodes.map((n) => [n.key, n.name])), [graph])
   const node = graph.nodes.find((n) => n.key === topic)

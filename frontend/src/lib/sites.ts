@@ -32,6 +32,17 @@ export function groupSources(sources: Source[]): SourceGroup[] {
   )
 }
 
+/** "yearly_plan-final.pdf" → "yearly plan final"; web addresses stay as they are. */
+export function shortName(name: string) {
+  if (/^https?:\/\//i.test(name)) return name.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')
+  const short = name
+    .replace(/\.(pdf|docx?|xlsx?|pptx?|csv|txt|md|png|jpe?g|webp)$/i, '')
+    .replace(/_+/g, ' ')
+    .replace(/(?<=\p{L})-+(?=\p{L})/gu, ' ')
+    .trim()
+  return short || name
+}
+
 /** "/product/rose-oil/" → "rose oil"; the front page → "Home page". */
 export function pageName(url: string) {
   const { pathname, search } = new URL(url)

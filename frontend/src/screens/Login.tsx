@@ -97,7 +97,7 @@ export function Login({
 
 function Page({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <main className="flex min-h-svh items-center justify-center bg-neutral-100 p-4">
+    <main className="flex min-h-svh items-center justify-center page-shade p-4">
       <Card className="w-full max-w-sm">
         <CardHeader className="gap-3">
           <Logo />

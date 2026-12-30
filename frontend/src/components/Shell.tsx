@@ -59,7 +59,7 @@ export function Shell({
   const apiUp = health.isSuccess
 
   return (
-    <div className="flex min-h-svh bg-neutral-100 text-neutral-900">
+    <div className="flex min-h-svh page-shade text-neutral-900">
       <aside className="sticky top-0 hidden h-svh w-60 shrink-0 flex-col border-r bg-white md:flex">
         <div className="px-5 py-4">
           <Logo />
@@ -168,7 +168,7 @@ export function Shell({
         {screen === 'chat' ? (
           <main key="chat" className="flex min-h-0 flex-1 animate-in flex-col duration-200 fade-in">{children}</main>
         ) : (
-          <main key={screen} className="mx-auto w-full max-w-7xl flex-1 animate-in p-4 duration-200 fade-in md:px-6 md:py-5">{children}</main>
+          <main key={screen} className="mx-auto w-full max-w-[1600px] flex-1 animate-in p-4 duration-200 fade-in md:px-6 md:py-5">{children}</main>
         )}
       </div>
 

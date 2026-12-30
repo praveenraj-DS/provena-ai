@@ -21,16 +21,22 @@ interface Route {
   screen: Screen
   /** From "#/chat/<id>". */
   chatId: string | null
+  /** From "#/chat/about:<source>". */
+  about: string | null
   /** A new number each time a page is opened, so opening a chat always starts it afresh. */
   visit: number
 }
 
 let visits = 0
 
+const ABOUT = 'about:'
+
 function routeFromHash(): Route {
   const [name, id] = window.location.hash.replace(/^#\/?/, '').split('/')
   const screen = SCREENS.includes(name as Screen) ? (name as Screen) : 'home'
-  return { screen, chatId: screen === 'chat' && id ? id : null, visit: ++visits }
+  // "#/chat/about:<source>": a new chat that searches only that document.
+  const about = screen === 'chat' && id?.startsWith(ABOUT) ? decodeURIComponent(id.slice(ABOUT.length)) : null
+  return { screen, chatId: screen === 'chat' && id && !about ? id : null, about, visit: ++visits }
 }
 
 /** Signed in with the admin key ("key"), with Google (a user), or not at all. */
@@ -81,7 +87,7 @@ export default function App() {
   }, [queryClient])
 
   if (!signedIn) {
-    if (clientId === undefined) return <div className="min-h-svh bg-neutral-100" />
+    if (clientId === undefined) return <div className="min-h-svh page-shade" />
 
     const signedInWithKey = () => setSignedIn('key')
     if (clientId === null) return <SignIn onSignedIn={signedInWithKey} />
@@ -162,6 +168,7 @@ export default function App() {
         <ChatScreen
           key={route.visit}
           chatId={route.chatId}
+          about={route.about}
           graph={graph === true}
           name={user?.name}
           onSaved={(id) => {

@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowUp, CheckCircle2, ChevronDown, FileText, Globe, Loader2, Network, Plus, Upload } from 'lucide-react'
+import { AlertCircle, ArrowUp, CheckCircle2, ChevronDown, FileText, Globe, Loader2, Maximize2, Network, Plus, Upload } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { keys, useAnswers, useAssistant, useSavedChat, useSendLead, useSources, useStarters } from '@/hooks/queries'
 import { ACCEPT, MAX_MB, useUploadFiles } from '@/hooks/useUploadFiles'
 import { api, type ChatResponse, type ChatTurn, type Citation, type SavedChat, type Source } from '@/lib/api'
-import { groupSources } from '@/lib/sites'
+import { groupSources, shortName, type SourceGroup } from '@/lib/sites'
 import { cn } from '@/lib/utils'
 
 type Message =
@@ -40,6 +40,8 @@ function recentTurns(messages: Message[]): ChatTurn[] {
 }
 
 interface ChatProps {
+  /** Start with only this source chosen. */
+  about?: string | null
   /** Whether the graph is set up on this server. */
   graph: boolean
   /** Absent when signed in with the admin key. */
@@ -72,7 +74,7 @@ function messagesOf(chat?: SavedChat): Message[] {
  * The owner picks which sources to ask about. A question about prices, or one the
  * sources cannot answer, brings up the contact form: this is where leads come from.
  */
-function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: SavedChat }) {
+function Conversation({ saved, about, graph, name, onSaved }: ChatProps & { saved?: SavedChat }) {
   const queryClient = useQueryClient()
   const [messages, setMessages] = useState<Message[]>(() => messagesOf(saved))
   const [old] = useState(messages.length) // already there when the chat was opened: these don't move
@@ -81,7 +83,12 @@ function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: Sav
   // Sent or "Not now": asked once per conversation is enough, and not again for an old one.
   const [leadDone, setLeadDone] = useState(Boolean(saved))
   // null = every ready source, including ones added later.
-  const [selected, setSelected] = useState<string[] | null>(null)
+  const [selected, setSelected] = useState<string[] | null>(() => {
+    if (!about) return null
+    // A website is searched as a whole.
+    const group = groupSources(queryClient.getQueryData<Source[]>(keys.sources) ?? []).find((g) => g.sources.some((s) => s.id === about))
+    return group?.sources.map((s) => s.id) ?? [about]
+  })
   // Open by itself only where it fits beside the chat (the xl size).
   const [topicsOpen, setTopicsOpen] = useState(() => window.matchMedia('(min-width: 1280px)').matches)
   const [topicsOf, setTopicsOf] = useState<number | null>(null) // null: the latest answer
@@ -109,7 +116,14 @@ function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: Sav
     (last.reply.intent === 'buying' || !last.reply.found)
   const lastQuestion = messages.findLast((m) => m.role === 'user')?.text ?? ''
   const general = useStarters().data?.questions ?? []
-  const starters = noSources ? [] : general.length ? general : ready.length ? openers(ready) : quick.slice(0, 3).map((a) => a.question)
+  const groups = groupSources(ready)
+  const starters: Starter[] = noSources || sources.isPending
+    ? []
+    : general.length
+      ? general.map((question) => ({ title: question, question }))
+      : ready.length
+        ? openers(groups.filter((g) => g.sources.some((s) => chosen.includes(s.id))))
+        : quick.slice(0, 4).map((a) => ({ title: a.question, question: a.question }))
 
   const hasTopics = (m?: Message) => graph && m?.role === 'bot' && passagesOf(m.reply).length > 0
   const topicsIndex = topicsOf ?? messages.findLastIndex(hasTopics)
@@ -132,21 +146,23 @@ function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: Sav
 
   function scopeLabel() {
     if (picked === null || picked.length === ready.length) return 'All documents'
-    if (picked.length === 1) return ready.find((s) => s.id === picked[0])?.doc_name ?? '1 document'
-    const [first, ...others] = groupSources(ready).filter((g) => g.sources.some((s) => picked.includes(s.id)))
+    if (picked.length === 1) return shortName(ready.find((s) => s.id === picked[0])?.doc_name ?? '1 document')
+    const [first, ...others] = groups.filter((g) => g.sources.some((s) => picked.includes(s.id)))
     if (first && others.length === 0 && first.sources.length === picked.length) return first.label
     return `${picked.length} of ${ready.length} documents`
   }
 
-  async function ask(text: string) {
+  /** `about`: search only this document, for this question. */
+  async function ask(text: string, about?: SourceGroup) {
     const question = text.trim()
     if (!question || busy || noneSelected) return
     setDraft('')
-    setMessages((m) => [...m, { role: 'user', text: question, scope: ready.length ? scopeLabel() : undefined }])
+    setMessages((m) => [...m, { role: 'user', text: question, scope: about ? shortName(about.label) : ready.length ? scopeLabel() : undefined }])
     setBusy(true)
     try {
       const all = picked === null || picked.length === ready.length
-      const reply = await api.chat(question, recentTurns(messages), chatId.current, all ? undefined : picked)
+      const only = about ? about.sources.map((s) => s.id) : all ? undefined : picked
+      const reply = await api.chat(question, recentTurns(messages), chatId.current, only)
       setTopicsOf(null)
       setMessages((m) => [...m, { role: 'bot', reply }])
       queryClient.invalidateQueries({ queryKey: keys.chats })
@@ -221,40 +237,52 @@ function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: Sav
 
   if (messages.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-4 pb-[8vh]">
-        {assistant.data?.greeting ? (
-          <h1 className="max-w-3xl text-center text-2xl font-semibold tracking-tight break-words whitespace-pre-wrap">
-            {assistant.data.greeting}
-          </h1>
-        ) : (
-          // Kept hidden while the settings load, so the text does not change in front of them.
-          <h1 className={cn('text-center text-2xl font-semibold tracking-tight', assistant.isPending && 'invisible')}>
-            {greeting()}
-            {name ? `, ${name.split(' ')[0]}` : ''}
-          </h1>
-        )}
-        <div className="w-full max-w-3xl space-y-2">
-          {composer}
-          {uploads}
-        </div>
-        {sources.isError && !sources.data ? (
-          <p className="text-center text-sm text-destructive">{sources.error.message}</p>
-        ) : noSources ? (
-          <UploadPrompt onUpload={chooseFiles} uploading={upload.isPending} />
-        ) : (
-          <div className="flex max-w-3xl flex-wrap justify-center gap-2">
-            {starters.map((q) => (
-              <button
-                key={q}
-                onClick={() => ask(q)}
-                disabled={noneSelected}
-                className="rounded-full border bg-white px-3 py-1.5 text-sm transition-colors hover:border-neutral-400 disabled:opacity-60"
-              >
-                {q}
-              </button>
-            ))}
+      <div className="flex flex-1 flex-col overflow-y-auto p-4 pb-[6vh]">
+        <div className="m-auto flex w-full max-w-3xl flex-col items-center gap-6">
+          {assistant.data?.greeting ? (
+            <h1 className="max-w-3xl text-center text-2xl font-semibold tracking-tight break-words whitespace-pre-wrap">
+              {assistant.data.greeting}
+            </h1>
+          ) : (
+            // Kept hidden while the settings load, so the text does not change in front of them.
+            <h1 className={cn('text-center text-2xl font-semibold tracking-tight', assistant.isPending && 'invisible')}>
+              {greeting()}
+              {name ? `, ${name.split(' ')[0]}` : ''}
+            </h1>
+          )}
+          <div className="w-full space-y-3">
+            {composer}
+            {uploads}
+            {ready.length > 0 && (
+              <Documents groups={groups} chosen={chosen} onPick={setSelected} onUpload={chooseFiles} />
+            )}
           </div>
-        )}
+          {sources.isError && !sources.data ? (
+            <p className="text-center text-sm text-destructive">{sources.error.message}</p>
+          ) : noSources ? (
+            <UploadPrompt onUpload={chooseFiles} uploading={upload.isPending} />
+          ) : (
+            <div className="grid w-full gap-3 sm:grid-cols-2">
+              {starters.map((s, i) => (
+                <button
+                  key={i}
+                  onClick={() => ask(s.question, s.about)}
+                  disabled={noneSelected}
+                  title={s.question}
+                  className="group flex min-w-0 items-center gap-3 tile rounded-xl border px-4 py-3 text-left transition-colors hover:border-neutral-500 disabled:opacity-60"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium break-words">{s.title}</span>
+                    {s.about && (
+                      <span className="block truncate text-xs text-muted-foreground">{shortName(s.about.label)}</span>
+                    )}
+                  </span>
+                  <ArrowUp className="size-4 shrink-0 rotate-45 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     )
   }
@@ -324,13 +352,77 @@ function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: Sav
   )
 }
 
-/** Opening questions about their own newest documents. They name the document, which search needs. */
-function openers(ready: Source[]): string[] {
-  const names = groupSources(ready)
-    .slice(0, 3)
-    .map((g) => (g.label.length > 60 ? `${g.label.slice(0, 59)}…` : g.label))
-  if (names.length === 1) return [`What is ${names[0]} about?`, `What are the main topics in ${names[0]}?`]
-  return names.map((name) => `What is ${name} about?`)
+interface Starter {
+  title: string
+  question: string
+  /** The one document it is about. */
+  about?: SourceGroup
+}
+
+const OPENERS = [
+  { title: 'What is it about?', ask: (name: string) => `What is “${name}” about?` },
+  { title: 'Main topics', ask: (name: string) => `What are the main topics in “${name}”?` },
+  { title: 'Key points', ask: (name: string) => `What are the key points in “${name}”?` },
+  { title: 'Where to start', ask: (name: string) => `What should I know first from “${name}”?` },
+]
+const CARDS = 4
+
+/** Opening questions about their newest documents: several for one, one each for many. */
+function openers(groups: SourceGroup[]): Starter[] {
+  const newest = groups.slice(0, CARDS)
+  return OPENERS.flatMap(({ title, ask }) =>
+    newest.map((about) => ({ title, question: ask(shortName(about.label).slice(0, 80)), about })),
+  ).slice(0, CARDS)
+}
+
+const SHOWN_DOCUMENTS = 4
+
+/** Their newest documents: a click asks only that one, a second click all of them again. */
+function Documents({
+  groups,
+  chosen,
+  onPick,
+  onUpload,
+}: {
+  groups: SourceGroup[]
+  chosen: string[]
+  onPick: (ids: string[] | null) => void
+  onUpload: () => void
+}) {
+  const more = groups.length - SHOWN_DOCUMENTS
+  const chip =
+    'inline-flex min-w-0 max-w-56 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors hover:border-neutral-400'
+  return (
+    <div role="group" aria-label="Your documents" className="flex flex-wrap items-center gap-2 px-2">
+      <span className="text-xs text-muted-foreground">{groups.length === 1 ? 'Your document' : 'Ask only'}</span>
+      {groups.slice(0, SHOWN_DOCUMENTS).map((g) => {
+        const ids = g.sources.map((s) => s.id)
+        const on = chosen.length === ids.length && ids.every((id) => chosen.includes(id))
+        const Icon = g.sources[0].source_type === 'web' ? Globe : FileText
+        return (
+          <button
+            key={g.key}
+            type="button"
+            aria-pressed={on}
+            title={g.label}
+            onClick={() => onPick(on || groups.length === 1 ? null : ids)}
+            className={cn(chip, on ? 'tile-on font-medium' : 'tile text-neutral-700')}
+          >
+            <Icon className="size-3.5 shrink-0" />
+            <span className="truncate">{shortName(g.label)}</span>
+          </button>
+        )
+      })}
+      {more > 0 && (
+        <a href="#/knowledge" className="px-1 text-xs text-muted-foreground hover:text-foreground">
+          +{more} more
+        </a>
+      )}
+      <button type="button" onClick={onUpload} className={cn(chip, 'border-dashed border-neutral-300 text-neutral-600')}>
+        <Plus className="size-3.5" /> Add
+      </button>
+    </div>
+  )
 }
 
 /** Shown while there are no documents: what the chat becomes with them. */
@@ -517,7 +609,7 @@ function SourcePicker({
                 <FileText className="text-muted-foreground" />
               )}
               <span className="truncate" title={label}>
-                {label}
+                {shortName(label)}
               </span>
               <span className="ml-auto shrink-0 pl-2 text-xs text-muted-foreground uppercase">
                 {site ? `${sources.length} pages` : sources[0].source_type}
@@ -631,9 +723,17 @@ function MessageView({
         <button
           onClick={onTopics}
           aria-expanded={topicsOpen}
-          className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-muted-foreground hover:bg-neutral-200 hover:text-foreground"
+          className={cn(
+            'flex w-full max-w-xs items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors',
+            topicsOpen ? 'tile-on' : 'tile hover:border-neutral-500',
+          )}
         >
-          <Network className="size-3.5" /> {topicsOpen ? 'Hide topics' : 'Show topics'}
+          <Network className="size-5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium">Relationship graph</span>
+            <span className="block text-xs text-muted-foreground">{topicsOpen ? 'Hide it' : 'See how the topics are linked'}</span>
+          </span>
+          <Maximize2 className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
       )}
     </div>

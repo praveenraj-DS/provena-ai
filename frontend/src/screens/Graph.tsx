@@ -1,15 +1,18 @@
 import { ChevronDown, Loader2, Network, RefreshCw, Search } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 
+import { GraphLegend } from '@/components/GraphLegend'
 import { PageHeader } from '@/components/Shell'
 import { TopicPanel } from '@/components/TopicPanel'
 import { Button } from '@/components/ui/button'
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBuildGraph, useGraph, useGraphSources } from '@/hooks/queries'
 import type { Graph, GraphOverview, SourceGraph } from '@/lib/api'
 import { shortDate } from '@/lib/format'
+import { kindOf } from '@/lib/graphView'
+import { shortName } from '@/lib/sites'
 import { cn } from '@/lib/utils'
 
 // The drawing library is large, so it loads only when this screen is opened.
@@ -20,13 +23,25 @@ export function GraphScreen() {
   const [sourceId, setSourceId] = useState<string | null>(null)
   const sources = overview.data?.sources ?? []
   const anyBuilt = sources.some((s) => s.built_at)
+  const built = sources.filter((s) => s.status === 'ready').length
+  // Folded once every graph is built, to leave the room to the drawing.
+  const [chosen, setChosen] = useState<boolean | null>(null)
+  const listOpen = chosen ?? built < sources.length
 
   return (
     // On a large screen the drawing takes what is left of the window.
     <div className="flex flex-col lg:h-[calc(100svh-2.5rem)]">
       <PageHeader
         title="Graph"
-        description="The topics in your documents and how they are linked. Click one to see the text behind it."
+        description="The topics in your documents and how they are linked. Click a circle or a relationship to see the text behind it."
+        actions={
+          sources.length > 0 && overview.data?.configured ? (
+            <Button size="sm" variant="outline" aria-expanded={listOpen} onClick={() => setChosen(!listOpen)}>
+              {built} of {sources.length} documents have a graph
+              <ChevronDown className={cn('transition-transform', listOpen && 'rotate-180')} />
+            </Button>
+          ) : undefined
+        }
       />
       {overview.isPending ? (
         <Skeleton className="h-64" />
@@ -38,7 +53,7 @@ export function GraphScreen() {
         <Empty>No documents yet. Add one under Knowledge first.</Empty>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4">
-          <BuildCard overview={overview.data} />
+          {listOpen && <BuildCard overview={overview.data} />}
           {anyBuilt && (
             <Explorer
               // A new choice or a rebuilt graph starts with nothing selected.
@@ -64,24 +79,10 @@ function Empty({ children }: { children: React.ReactNode }) {
 
 function BuildCard({ overview }: { overview: GraphOverview }) {
   const { sources, auto_limit: limit, auto_left: left } = overview
-  const built = sources.filter((s) => s.status === 'ready').length
-  // Folded once every graph is built, to leave the room to the drawing.
-  const [chosen, setChosen] = useState<boolean | null>(null)
-  const open = chosen ?? built < sources.length
   return (
-    <Card size="sm" className="shrink-0">
+    <Card size="sm" className="shrink-0 animate-in duration-200 fade-in slide-in-from-top-2">
       <CardHeader>
-        <CardTitle>
-          Documents{' '}
-          <span className="font-normal text-muted-foreground">
-            ({built} of {sources.length} with a graph)
-          </span>
-        </CardTitle>
-        <CardAction>
-          <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setChosen(!open)}>
-            {open ? 'Hide' : 'Show'} <ChevronDown className={cn('transition-transform', open && 'rotate-180')} />
-          </Button>
-        </CardAction>
+        <CardTitle>Documents</CardTitle>
         {limit > 0 && (
           <CardDescription>
             New documents get a graph by themselves, up to {limit} AI requests a day so the chat keeps working.{' '}
@@ -89,13 +90,11 @@ function BuildCard({ overview }: { overview: GraphOverview }) {
           </CardDescription>
         )}
       </CardHeader>
-      {open && (
-        <CardContent className="max-h-40 animate-in divide-y overflow-y-auto duration-200 fade-in">
-          {sources.map((s) => (
-            <BuildRow key={s.source_id} source={s} />
-          ))}
-        </CardContent>
-      )}
+      <CardContent className="max-h-40 divide-y overflow-y-auto">
+        {sources.map((s) => (
+          <BuildRow key={s.source_id} source={s} />
+        ))}
+      </CardContent>
     </Card>
   )
 }
@@ -160,54 +159,72 @@ function Explorer({
 }) {
   const graph = useGraph(sourceId)
   const [selected, setSelected] = useState<string | null>(null)
+  const [linked, setLinked] = useState<string | null>(null)
+  const [start] = useState(() => (window.matchMedia('(min-width: 640px)').matches ? 12 : 7))
+  const select = (key: string | null, other?: string) => {
+    setSelected(key)
+    setLinked(other ?? null)
+  }
 
   if (graph.isPending) return <Skeleton className="min-h-80 flex-1" />
   if (graph.isError && !graph.data) return <p className="text-sm text-destructive">{graph.error.message}</p>
   const { nodes, edges, total_nodes: total } = graph.data
+  if (nodes.length === 0 && sources.length === 1) return <Empty>No topics were found in this document.</Empty>
 
   return (
-    <div className="flex flex-1 flex-col gap-2.5 lg:min-h-72">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {sources.length > 1 ? (
-          <select
-            aria-label="Document"
-            value={sourceId ?? ''}
-            onChange={(e) => onSource(e.target.value || null)}
-            className="h-8 max-w-full rounded-lg border bg-white px-2 text-sm"
-          >
-            <option value="">All documents</option>
-            {sources.map((s) => (
-              <option key={s.source_id} value={s.source_id}>
-                {s.doc_name}
-              </option>
-            ))}
-          </select>
+    <div className="grid min-h-0 flex-1 gap-4 lg:min-h-96 lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[minmax(0,1fr)]">
+      <section className="flex min-w-0 flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-foreground/10">
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5">
+          <Network className="size-4 shrink-0" />
+          {sources.length > 1 ? (
+            <select
+              aria-label="Document"
+              value={sourceId ?? ''}
+              onChange={(e) => onSource(e.target.value || null)}
+              className="h-8 max-w-60 min-w-0 rounded-lg border bg-white px-2 text-sm font-medium"
+            >
+              <option value="">All documents</option>
+              {sources.map((s) => (
+                <option key={s.source_id} value={s.source_id}>
+                  {shortName(s.doc_name)}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <h2 className="min-w-0 truncate text-sm font-semibold">{shortName(sources[0].doc_name)}</h2>
+          )}
+          <p className="text-xs text-muted-foreground sm:ml-auto">
+            {total > nodes.length ? `${nodes.length} best connected of ${total} topics` : `${nodes.length} topics`} ·{' '}
+            {edges.length} links
+          </p>
+        </header>
+        {nodes.length === 0 ? (
+          <p className="p-10 text-center text-sm text-muted-foreground">No topics were found in this document.</p>
         ) : (
-          <span />
+          <>
+            <div className="relative h-[440px] overflow-hidden lg:h-auto lg:min-h-0 lg:flex-1">
+              <Suspense fallback={<Skeleton className="absolute inset-0" />}>
+                <GraphCanvas graph={graph.data} selected={selected} onSelect={select} start={start} />
+              </Suspense>
+            </div>
+            <GraphLegend graph={graph.data} />
+          </>
         )}
-        <p className="text-xs text-muted-foreground">
-          {total > nodes.length ? `The ${nodes.length} best connected of ${total} topics` : `${nodes.length} topics`} ·{' '}
-          {edges.length} links · bigger circles are mentioned more · scroll to zoom, drag to move
-        </p>
-      </div>
-      {nodes.length === 0 ? (
-        <Empty>No topics were found in this document.</Empty>
-      ) : (
-        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_340px] lg:grid-rows-[minmax(0,1fr)]">
-          <div className="relative h-[360px] overflow-hidden rounded-xl border bg-white lg:h-auto">
-            <Suspense fallback={<Skeleton className="absolute inset-0" />}>
-              <GraphCanvas graph={graph.data} selected={selected} onSelect={setSelected} />
-            </Suspense>
-          </div>
-          <Card size="sm" className="max-h-[420px] lg:max-h-none">
-            {selected ? (
-              <TopicPanel key={selected} graph={graph.data} topic={selected} sourceId={sourceId} onSelect={setSelected} />
-            ) : (
-              <TopicList graph={graph.data} onSelect={setSelected} />
-            )}
-          </Card>
-        </div>
-      )}
+      </section>
+      <Card size="sm" className="max-h-[420px] lg:max-h-none">
+        {selected ? (
+          <TopicPanel
+            key={`${selected}|${linked}`}
+            graph={graph.data}
+            topic={selected}
+            linked={linked}
+            sourceId={sourceId}
+            onSelect={select}
+          />
+        ) : (
+          <TopicList graph={graph.data} onSelect={select} />
+        )}
+      </Card>
     </div>
   )
 }
@@ -242,7 +259,7 @@ function TopicList({ graph, onSelect }: { graph: Graph; onSelect: (key: string) 
                 className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-neutral-100"
               >
                 <span className="min-w-0 truncate">{n.name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground capitalize">{n.type}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{kindOf(n.type).label}</span>
               </button>
             </li>
           ))}

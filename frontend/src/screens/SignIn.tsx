@@ -64,7 +64,7 @@ export async function signInWithKey(key: string, onSignedIn: () => void) {
 
 export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   return (
-    <div className="flex min-h-svh items-center justify-center bg-neutral-100 p-4">
+    <div className="flex min-h-svh items-center justify-center page-shade p-4">
       <Card className="w-full max-w-sm">
         <CardHeader className="gap-3">
           <Logo />
