@@ -44,6 +44,10 @@ export interface ChatResponse {
   intent: 'question' | 'buying' | 'smalltalk' | 'general'
   /** The chat it was saved in; null if saving failed. */
   chat_id: string | null
+  /** How long it took; null: from before this was measured. */
+  ms: number | null
+  /** Only for the main account. Cost in US dollars, at the paid plan's prices. */
+  usage: { ai_ms: number; input_tokens: number; output_tokens: number; cost: number } | null
 }
 
 export interface ChatSummary {
@@ -122,6 +126,19 @@ export interface LeadInput {
   interest: string
   /** The question that led to it; asking about prices raises the score. */
   message: string
+}
+
+/** This month's chats of everyone together. */
+export interface UsageReport {
+  questions: number
+  average_ms: number
+  /** US dollars, estimated at the paid plan's prices. */
+  cost: number
+  /** Most questions first. `owner` null: the main account. */
+  people: { owner: string | null; questions: number; average_ms: number; cost: number }[]
+  requests_today: number
+  /** 0: no limit. */
+  requests_per_day: number
 }
 
 export interface Health {
@@ -313,6 +330,9 @@ export const api = {
     request<Graph>('/api/v1/graph/answer', { method: 'POST', body: JSON.stringify({ passages, answer }) }),
   passages: (topic: string, other: string | null, sourceId: string | null) =>
     request<Passage[]>(`/api/v1/graph/passages${query({ topic, other, source_id: sourceId })}`),
+
+  /** null: only the main account may see it. */
+  usage: () => request<UsageReport | null>('/api/v1/usage'),
 
   sendLead: (lead: LeadInput) =>
     request<{ status: string }>('/api/v1/leads', { method: 'POST', body: JSON.stringify(lead) }),

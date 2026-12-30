@@ -13,6 +13,18 @@ export function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
+/** 1840 → "1.8 s" */
+export function seconds(ms: number): string {
+  return ms < 50 ? 'under 0.1 s' : `${(ms / 1000).toFixed(1)} s`
+}
+
+/** An answer costs a fraction of a cent, so small amounts keep more digits. */
+export function dollars(amount: number): string {
+  if (amount === 0) return '$0'
+  if (amount < 0.0001) return 'under $0.0001'
+  return `$${amount.toFixed(amount < 0.1 ? 4 : 2)}`
+}
+
 export type Temperature = 'hot' | 'warm' | 'cold'
 
 /** Lead temperature from score: Hot 60+, Warm 40-59, Cold below 40. */

@@ -6,10 +6,11 @@ import logging
 from fastapi import APIRouter, status
 from pymongo.errors import PyMongoError
 
-from app.api.deps import AdminKey, Answering, AssistantStore, Chat, Chats, Owner
+from app.api.deps import AdminKey, Answering, AssistantStore, Chat, Chats, Owner, Usage
 from app.core.config import get_settings
-from app.core.errors import NotFound
-from app.schemas.chat import (ChatRequest, ChatResponse, ChatSummary, SavedChat, SavedTurn,
+from app.core.errors import NotFound, ProvenaError
+from app.core.meter import Meter, measure
+from app.schemas.chat import (AnswerUsage, ChatRequest, ChatResponse, ChatSummary, SavedChat, SavedTurn,
                               StarterQuestions)
 
 log = logging.getLogger(__name__)
@@ -19,8 +20,19 @@ router = APIRouter(tags=["chat"], dependencies=[AdminKey])
 
 @router.post("/chat")
 async def chat(body: ChatRequest, owner: Owner, service: Chat, chats: Chats,
-               answers: Answering) -> ChatResponse:
-    reply = await service.answer_for(owner, body.message, body.source_ids, body.history)
+               answers: Answering, usage: Usage) -> ChatResponse:
+    with measure() as meter:
+        try:
+            reply = await service.answer_for(owner, body.message, body.source_ids, body.history)
+        except ProvenaError:
+            await _count(usage, owner, meter, answered=False)
+            raise
+    reply.ms = meter.ms
+    if owner is None:  # what it costs is not for the others, also not in their saved chats
+        reply.usage = AnswerUsage(ai_ms=meter.ai_ms, input_tokens=meter.input_tokens,
+                                  output_tokens=meter.output_tokens, cost=meter.cost)
+    if reply.intent != "smalltalk":
+        await _count(usage, owner, meter, answered=True)
     try:
         reply.chat_id = await chats.save(owner, body.chat_id,
                                          SavedTurn(question=body.message, reply=reply))
@@ -33,6 +45,15 @@ async def chat(body: ChatRequest, owner: Owner, service: Chat, chats: Chats,
         except PyMongoError as exc:
             log.warning("missing answers not updated: %s", exc.__class__.__name__)
     return reply
+
+
+async def _count(usage: Usage, owner: str | None, meter: Meter, answered: bool) -> None:
+    if not answered and not meter.requests:
+        return
+    try:
+        await usage.add_chat(owner, meter, answered)
+    except PyMongoError as exc:
+        log.warning("usage not counted: %s", exc.__class__.__name__)
 
 
 @router.get("/chat/starters")

@@ -5,7 +5,7 @@ from fastapi import Response
 from fastapi.testclient import TestClient
 
 from app.api.deps import (get_answer_service, get_chat_repository, get_chat_service, get_graph_service,
-                          get_ingestion_service, get_lead_service, get_settings_repository)
+                          get_ingestion_service, get_lead_service, get_settings_repository, get_usage_repository)
 from app.clients import neo4j
 from app.core import session
 from app.core.config import get_settings
@@ -17,7 +17,7 @@ from app.services.graph_service import GraphService
 from app.services.ingestion.pipeline import IngestionService
 from app.services.lead_service import LeadService
 from tests.factories import (FakeChatRepo, FakeLeadRepo, FakeMissingRepo, FakeQuickRepo, FakeSettingsRepo,
-                             FakeSourceRepo, FakeVectorStore)
+                             FakeSourceRepo, FakeUsage, FakeVectorStore)
 from tests.unit.test_chat_service import FakeLLM, ok
 
 MAIN, ANA, BEN = "main@gmail.com", "ana@gmail.com", "ben@gmail.com"
@@ -59,11 +59,13 @@ def world(app, monkeypatch):
     monkeypatch.setattr(neo4j, "is_configured", lambda: True)
     repo, vectors, graph, leads = FakeSourceRepo(), Vectors(), GraphRepo(), FakeLeadRepo()
     chats, quick, missing, styles = FakeChatRepo(), FakeQuickRepo(), FakeMissingRepo(), FakeSettingsRepo()
+    usage = FakeUsage()
     llm = FakeLLM(*[ok("It is in the document.")] * 20)
     app.dependency_overrides.update({
         get_ingestion_service: lambda: IngestionService(repo, vectors),
         get_chat_service: lambda: ChatService(vectors, llm, repo, quick, styles),
         get_chat_repository: lambda: chats,
+        get_usage_repository: lambda: usage,
         get_answer_service: lambda: AnswerService(missing, quick, vectors),
         get_settings_repository: lambda: styles,
         get_lead_service: lambda: LeadService(leads),
@@ -130,6 +132,19 @@ def test_chat_answers_only_from_your_own_documents(world):
     r = ben.post(CHAT, json=question)
     assert [c["doc_name"] for c in r.json()["citations"]] == ["ben.csv"]
     assert "777" not in str(world.llm.calls[calls:])
+
+
+def test_only_the_main_account_sees_what_chats_cost(world):
+    main, ana = world(MAIN), world(ANA)
+    question = {"message": "What does the Secret plan cost?"}
+    for client, sees in ((main, True), (ana, False)):
+        upload(client)
+        reply = client.post(CHAT, json=question).json()
+        [turn] = client.get(f"/api/v1/chats/{reply['chat_id']}").json()["turns"]
+        for r in (reply, turn["reply"]):
+            assert r["ms"] is not None and (r["usage"] is not None) is sees
+    assert main.get("/api/v1/usage").json()["questions"] == 2
+    assert ana.get("/api/v1/usage").json() is None
 
 
 def test_saved_chats_are_private(world):

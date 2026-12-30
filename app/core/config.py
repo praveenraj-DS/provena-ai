@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr
     model_name: str = "openai/gpt-oss-20b"
     temperature: float = 0.2
+    # The paid plan's US dollars per million tokens, for the estimated cost of a
+    # chat (the free plan costs nothing). See https://console.groq.com/docs/models
+    price_input_per_million: float = Field(default=0.17, ge=0)
+    price_output_per_million: float = Field(default=0.36, ge=0)
+    # What the plan allows, to show how much is used today. 0: no limit.
+    groq_requests_per_day: int = Field(default=100, ge=0)
     request_timeout: float = 30.0
     max_retries: int = 3
 

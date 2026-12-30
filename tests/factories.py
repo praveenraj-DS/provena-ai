@@ -11,10 +11,12 @@ from pptx.util import Inches
 from app.core.errors import RetrievalError
 from app.repositories.answer_repo import missing_id
 from app.repositories.chat_repo import title_for
+from app.repositories.usage_repo import summarize
 from app.schemas.assistant import AssistantSettings, MissingQuestion, QuickAnswer
 from app.schemas.chat import ChatSummary, SavedChat, SavedTurn
 from app.schemas.leads import Lead
 from app.schemas.sources import Chunk, Source, SourceStatus
+from app.schemas.usage import UsageReport
 
 # ---------- files ----------
 
@@ -264,6 +266,19 @@ class FakeQuickRepo:
 class FakeUsage:
     def __init__(self, used: int = 0) -> None:
         self.spent = used
+        self.graph_requests = 0
+        self.chats = []  # (owner, meter, answered)
+
+    async def add_graph_request(self) -> None:
+        self.graph_requests += 1
+
+    async def add_chat(self, owner, meter, answered) -> None:
+        self.chats.append((owner, meter, answered))
+
+    async def report(self, per_day: int) -> UsageReport:
+        return summarize([{"kind": "chat", "day": "today", "owner": owner, "questions": int(answered),
+                           "ms": m.ms, "requests": m.requests, "cost": m.cost}
+                          for owner, m, answered in self.chats], "today", per_day)
 
     async def used(self) -> int:
         return self.spent

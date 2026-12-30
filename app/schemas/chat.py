@@ -84,11 +84,20 @@ class ChatAnswer(BaseModel):
         return self
 
 
+class AnswerUsage(BaseModel):
+    ai_ms: int
+    input_tokens: int
+    output_tokens: int
+    cost: float  # US dollars, estimated at the paid plan's prices
+
+
 class ChatResponse(ChatAnswer):
     """What POST /chat returns: the answer plus a hint for the lead form."""
 
     intent: Intent = "question"
     chat_id: str | None = None  # the chat it was saved in; None if saving failed
+    ms: int | None = None  # how long it took; None: from before this was measured
+    usage: AnswerUsage | None = None  # only for the main account
 
 
 class SavedTurn(BaseModel):

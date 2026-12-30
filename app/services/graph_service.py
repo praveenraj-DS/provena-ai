@@ -17,6 +17,7 @@ from itertools import combinations
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pymongo.errors import PyMongoError
 
 from app.clients import neo4j
 from app.core.config import get_settings
@@ -421,6 +422,11 @@ class GraphService:
                 {"role": "system", "content": PROMPT},
                 {"role": "user", "content": f"Passages:\n\n{passages}"},
             ], max_tokens=4000)
+            if self.usage:
+                try:
+                    await self.usage.add_graph_request()
+                except PyMongoError as exc:  # only a count: not worth stopping for
+                    log.warning("graph request not counted: %s", exc.__class__.__name__)
             part = parse_graph(raw, chunks)
             if part is None:
                 # Not worth another request: the other batches still make a graph.

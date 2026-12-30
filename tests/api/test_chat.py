@@ -2,13 +2,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.deps import (get_answer_service, get_chat_repository, get_chat_service,
-                          get_settings_repository)
+                          get_settings_repository, get_usage_repository)
 from app.core.errors import LLMError, RetrievalError
+from app.core.meter import record_ai
 from app.repositories.chat_repo import title_for
 from app.services.answer_service import AnswerService
 from app.services.chat_service import ChatService
 from tests.factories import (FakeChatRepo, FakeMissingRepo, FakeQuickRepo, FakeSettingsRepo,
-                             FakeVectorStore)
+                             FakeUsage, FakeVectorStore)
 from tests.unit.test_chat_service import FakeLLM, FakeSearch, chunk, ok
 
 URL = "/api/v1/chat"
@@ -23,6 +24,7 @@ class Owned:
 @pytest.fixture
 def use_service(app):
     app.dependency_overrides[get_chat_repository] = lambda: install.chats
+    app.dependency_overrides[get_usage_repository] = lambda: install.usage
 
     quick, settings = FakeQuickRepo(), FakeSettingsRepo()
     install_missing = FakeMissingRepo()
@@ -33,6 +35,7 @@ def use_service(app):
     def install(service):
         service.sources, service.quick, service.styles = Owned(), quick, settings
         app.dependency_overrides[get_chat_service] = lambda: service
+    install.usage = FakeUsage()
     install.chats, install.missing, install.settings = FakeChatRepo(), install_missing, settings
     yield install
     app.dependency_overrides.clear()
@@ -93,6 +96,25 @@ def test_invalid_model_output_is_502(client, use_service):
     use_service(ChatService(FakeSearch([PRO]), FakeLLM(*["bad"] * 4)))
     r = client.post(URL, json={"message": "What does Pro include?"})
     assert r.status_code == 502 and r.json()["error"] == "llm_output_invalid"
+
+
+def test_answers_and_failures_are_counted_but_greetings_are_not(client, use_service):
+    use_service(ChatService(FakeSearch([PRO]), FakeLLM(ok())))
+    r = client.post(URL, json={"message": "What does Pro include?"}).json()
+    assert r["ms"] >= 0 and r["usage"]["cost"] == 0  # the stand-in model uses no tokens
+    client.post(URL, json={"message": "Hello"})
+    assert [(owner, answered) for owner, _, answered in use_service.usage.chats] == [(None, True)]
+
+
+def test_failed_answer_counts_the_requests_it_used(client, use_service):
+    class Reporting(FakeLLM):
+        async def complete_json(self, messages):
+            record_ai(0.1, 1000)
+            return await super().complete_json(messages)
+    use_service(ChatService(FakeSearch([PRO]), Reporting(*["bad"] * 4)))
+    assert client.post(URL, json={"message": "What does Pro include?"}).status_code == 502
+    [(_, meter, answered)] = use_service.usage.chats
+    assert (meter.requests, meter.input_tokens, answered) == (4, 4000, False)
 
 
 def test_chat_passes_selected_sources(client, use_service):

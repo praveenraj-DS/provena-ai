@@ -315,6 +315,7 @@ def test_new_documents_get_a_graph_within_the_daily_limit(make):
     # 1, 4 and 1 requests, with 2 left today: the second does not fit.
     service = with_new(make, [1, BATCH * 4, 1], used=28)
     assert sorted(service.graph.saved) == ["n0", "n2"] and service.usage.spent == 30
+    assert service.usage.graph_requests == 2
     overview = asyncio.run(service.overview(None))
     assert (overview.auto_limit, overview.auto_left) == (30, 0)
     assert {s.source_id: s.status for s in overview.sources}["n1"] == "none"

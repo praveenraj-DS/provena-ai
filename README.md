@@ -78,6 +78,8 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 | `RETRIEVAL_MIN_SCORE` | 0.15 | Passages below this match score are ignored |
 | `RETRIEVAL_EXPAND_TOP` / `_BEFORE` / `_AFTER` | 2 / 1 / 3 | For the best matches, also send the model the chunks just before and after them, so a question about a section sees the whole section |
 | `GRAPH_AUTO_REQUESTS_PER_DAY` | 30 | AI requests a day, for everyone together, that build graphs of new documents by themselves; 0 switches it off |
+| `GROQ_REQUESTS_PER_DAY` | 100 | What your Groq plan allows, shown on **Home** next to what is used today; 0 = no limit |
+| `PRICE_INPUT_PER_MILLION` / `PRICE_OUTPUT_PER_MILLION` | 0.17 / 0.36 | US dollars per million tokens on Groq's paid plan, for the estimated chat cost |
 | `CORS_ORIGINS` | `[]` | Websites allowed to use the widget, e.g. `["https://www.example.com"]` or `https://a.com, https://b.com` |
 | `RATE_LIMIT_PER_MINUTE` | 20 | Chat + lead requests per visitor IP per minute (the owner's console is exempt) |
 | `ADMIN_FAILS_PER_MINUTE` | 10 | Wrong admin keys per IP before a one-minute lockout |

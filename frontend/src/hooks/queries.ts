@@ -11,6 +11,7 @@ export const keys = {
   answers: ['answers'] as const,
   assistant: ['assistant'] as const,
   health: ['health'] as const,
+  usage: ['usage'] as const,
   graph: ['graph'] as const, // every graph query starts with this
   graphSources: ['graph', 'sources'] as const,
 }
@@ -35,6 +36,10 @@ export function useSendLead() {
     mutationFn: api.sendLead,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['leads'] }),
   })
+}
+
+export function useUsage() {
+  return useQuery({ queryKey: keys.usage, queryFn: api.usage })
 }
 
 export function useHealth() {

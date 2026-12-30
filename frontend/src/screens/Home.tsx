@@ -5,9 +5,10 @@ import { PageHeader } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useLeads, useSources } from '@/hooks/queries'
-import type { Lead, Source } from '@/lib/api'
-import { HOT_SCORE, isThisWeek, timeAgo } from '@/lib/format'
+import { useLeads, useSources, useUsage } from '@/hooks/queries'
+import type { Lead, Source, UsageReport } from '@/lib/api'
+import { dollars, HOT_SCORE, isThisWeek, seconds, timeAgo } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 export function HomeScreen() {
   const sources = useSources()
@@ -22,6 +23,8 @@ export function HomeScreen() {
   // A failed load must not look like "no sources, no leads".
   const error = (!sources.data && sources.error) || (!leads.data && leads.error)
   const loading = sources.isPending || leads.isPending || Boolean(error)
+
+  const usage = useUsage().data // null for anyone but the main account
 
   return (
     <>
@@ -62,7 +65,7 @@ export function HomeScreen() {
         />
       </div>
 
-      <div className="mt-4">
+      <div className={cn('mt-4 grid items-start gap-4', usage && 'lg:grid-cols-[minmax(0,1fr)_380px]')}>
         <Card>
           <CardHeader>
             <CardTitle>Recent activity</CardTitle>
@@ -82,8 +85,74 @@ export function HomeScreen() {
             )}
           </CardContent>
         </Card>
+        {usage && <ChatUsage usage={usage} />}
       </div>
     </>
+  )
+}
+
+/** Time and cost of everyone's chats: numbers only, never what was asked. */
+function ChatUsage({ usage: u }: { usage: UsageReport }) {
+  const share = u.requests_per_day ? Math.min(1, u.requests_today / u.requests_per_day) : 0
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Chat usage</CardTitle>
+        <CardDescription>This month, everyone together. Only you see this.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <dl className="grid grid-cols-3 gap-2 text-center">
+          {[
+            ['Questions', u.questions.toLocaleString()],
+            ['Average time', u.questions ? seconds(u.average_ms) : '–'],
+            ['Est. cost', dollars(u.cost)],
+          ].map(([label, value]) => (
+            <div key={label} className="tile flex flex-col-reverse rounded-lg border px-1 py-2.5">
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="text-sm font-semibold tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="space-y-2">
+          <p className="flex justify-between gap-3 text-xs">
+            <span className="text-muted-foreground">AI requests today, chat and graphs</span>
+            <span className="font-medium tabular-nums">
+              {u.requests_today}
+              {u.requests_per_day > 0 && ` of ${u.requests_per_day}`}
+            </span>
+          </p>
+          {u.requests_per_day > 0 && (
+            <div aria-hidden className="h-2 overflow-hidden rounded-full bg-neutral-200">
+              <div
+                className={cn('h-full rounded-full', share >= 0.9 ? 'bg-red-500' : share >= 0.7 ? 'bg-amber-400' : 'bg-emerald-500')}
+                style={{ width: `${share * 100}%` }}
+              />
+            </div>
+          )}
+        </div>
+        {u.people.length > 0 && (
+          <section>
+            <h3 className="mb-1 text-xs font-medium text-muted-foreground">By person</h3>
+            <ul className="max-h-52 divide-y overflow-y-auto">
+              {u.people.map((p) => (
+                <li key={p.owner ?? ''} className="flex items-center gap-3 py-2 text-sm">
+                  <span className="min-w-0 flex-1 truncate" title={p.owner ?? undefined}>
+                    {p.owner ?? 'You'}
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    {p.questions} {p.questions === 1 ? 'question' : 'questions'}
+                  </span>
+                  <span className="w-20 shrink-0 text-right text-xs font-medium tabular-nums">{dollars(p.cost)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          The cost is an estimate for chats only. Building graphs is not included.
+        </p>
+      </CardContent>
+    </Card>
   )
 }
 

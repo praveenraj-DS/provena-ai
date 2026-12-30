@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowUp, CheckCircle2, ChevronDown, FileText, Globe, Loader2, Maximize2, Network, Plus, Upload } from 'lucide-react'
+import { AlertCircle, ArrowUp, CheckCircle2, ChevronDown, FileText, Globe, Loader2, Maximize2, Network, Plus, Timer, Upload } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 import { keys, useAnswers, useAssistant, useSavedChat, useSendLead, useSources, useStarters } from '@/hooks/queries'
 import { ACCEPT, MAX_MB, useUploadFiles } from '@/hooks/useUploadFiles'
 import { api, type ChatResponse, type ChatTurn, type Citation, type SavedChat, type Source } from '@/lib/api'
+import { dollars, seconds } from '@/lib/format'
 import { groupSources, shortName, type SourceGroup } from '@/lib/sites'
 import { cn } from '@/lib/utils'
 
@@ -166,6 +167,7 @@ function Conversation({ saved, about, graph, name, onSaved }: ChatProps & { save
       setTopicsOf(null)
       setMessages((m) => [...m, { role: 'bot', reply }])
       queryClient.invalidateQueries({ queryKey: keys.chats })
+      queryClient.invalidateQueries({ queryKey: keys.usage })
       queryClient.invalidateQueries({ queryKey: keys.answers }) // it may be a missing one
       if (reply.chat_id && reply.chat_id !== chatId.current) {
         chatId.current = reply.chat_id
@@ -719,6 +721,7 @@ function MessageView({
         <p className="text-xs text-muted-foreground">General answer, not from your documents</p>
       )}
       {reply.citations.length > 0 && <Citations citations={reply.citations} />}
+      {reply.ms != null && <Took ms={reply.ms} usage={reply.usage} />}
       {onTopics && (
         <button
           onClick={onTopics}
@@ -735,6 +738,55 @@ function MessageView({
           </span>
           <Maximize2 className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
+      )}
+    </div>
+  )
+}
+
+/** How long the answer took and, for the main account, what it cost. */
+function Took({ ms, usage }: { ms: number; usage?: ChatResponse['usage'] }) {
+  const [open, setOpen] = useState(false)
+  const time = (
+    <>
+      <Timer className="size-3.5" /> {seconds(ms)}
+    </>
+  )
+  if (!usage)
+    return (
+      <p title="Time to answer" className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+        {time}
+      </p>
+    )
+  const rows = [
+    ['Search and checks', seconds(Math.max(0, ms - usage.ai_ms))],
+    ['AI writing the answer', usage.ai_ms ? seconds(usage.ai_ms) : 'not used'],
+    ['Text the AI read', `${usage.input_tokens.toLocaleString()} tokens`],
+    ['Text the AI wrote', `${usage.output_tokens.toLocaleString()} tokens`],
+    ['Estimated cost', dollars(usage.cost)],
+  ]
+  return (
+    <div className="space-y-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        title="Time and estimated cost"
+        onClick={() => setOpen(!open)}
+        className="-mx-1.5 flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted-foreground tabular-nums hover:bg-neutral-200 hover:text-foreground"
+      >
+        {time} · {dollars(usage.cost)}
+        <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="max-w-xs animate-in rounded-xl border bg-white p-3 text-xs duration-200 fade-in">
+          <dl className="space-y-1.5">
+            {rows.map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="font-medium tabular-nums">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       )}
     </div>
   )

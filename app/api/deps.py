@@ -94,4 +94,11 @@ def get_graph_service(db: Database) -> GraphService:
                         usage=UsageRepository(db))
 
 
+def get_usage_repository(db: Database) -> UsageRepository:
+    return UsageRepository(db)
+
+
+Usage = Annotated[UsageRepository, Depends(get_usage_repository)]
+
+
 Graphs = Annotated[GraphService, Depends(get_graph_service)]
