@@ -1,22 +1,42 @@
 import pytest
+from fastapi.testclient import TestClient
 
 from app.api.deps import get_chat_service
 from app.core.errors import LLMError, RetrievalError
 from app.services.chat_service import ChatService
-from tests.unit.test_chat_service import PRO, FakeLLM, FakeSearch, ok
+from tests.unit.test_chat_service import FakeLLM, FakeSearch, chunk, ok
 
 URL = "/api/v1/chat"
+PRO = chunk(0, "Pro plan: $49 per user per month.", page=1, line_start=3, line_end=3, source_id="abc")
+
+
+class Owned:
+    async def ids(self, owner):
+        return ["abc", "def", "s"]
 
 
 @pytest.fixture
 def use_service(app):
     def install(service):
+        service.sources = Owned()
         app.dependency_overrides[get_chat_service] = lambda: service
     yield install
     app.dependency_overrides.clear()
 
 
-def test_chat_is_public_and_returns_citations(client, use_service):
+@pytest.fixture
+def client(client, admin_headers):
+    client.headers.update(admin_headers)
+    return client
+
+
+def test_chat_needs_a_sign_in(app):
+    anyone = TestClient(app)
+    assert anyone.post(URL, json={"message": "What is Pro?"}).status_code == 401
+    assert anyone.get(f"{URL}/starters").status_code == 401
+
+
+def test_chat_returns_citations(client, use_service):
     use_service(ChatService(FakeSearch([PRO]), FakeLLM(ok())))
     r = client.post(URL, json={"message": "What is the price of Pro?"})
     assert r.status_code == 200
@@ -64,10 +84,42 @@ def test_invalid_model_output_is_502(client, use_service):
 def test_chat_passes_selected_sources(client, use_service):
     search = FakeSearch([PRO])
     use_service(ChatService(search, FakeLLM(ok())))
-    r = client.post(URL, json={"message": "Price of Pro?", "source_ids": ["abc", "def"]})
+    r = client.post(URL, json={"message": "Price of Pro?", "source_ids": ["abc", "def", "someone-elses"]})
     assert r.status_code == 200 and search.source_ids == ["abc", "def"]
 
 
 def test_chat_rejects_empty_source_list(client, use_service):
     use_service(ChatService(FakeSearch([PRO]), FakeLLM()))
     assert client.post(URL, json={"message": "hi", "source_ids": []}).status_code == 422
+
+
+# ---------- follow-ups and starter questions ----------
+
+
+def test_chat_uses_the_history(client, use_service):
+    search = FakeSearch([PRO])
+    use_service(ChatService(search, FakeLLM(ok())))
+    r = client.post(URL, json={"message": "how much is it?", "history": [
+        {"question": "What is Pro?", "answer": "A plan."}]})
+    assert r.status_code == 200
+    assert search.queries[0][0] == "What is Pro? how much is it?"
+
+
+@pytest.mark.parametrize("history", [
+    [{"question": "q"}] * 11, [{"question": "x" * 2001}], [{"question": ""}],
+    [{"question": "q", "answer": "x" * 4001}]])
+def test_chat_limits_the_history(client, use_service, history):
+    use_service(ChatService(FakeSearch([PRO]), FakeLLM()))
+    assert client.post(URL, json={"message": "hi", "history": history}).status_code == 422
+
+
+def test_starter_questions(client, monkeypatch):
+    from app.core.config import Settings
+    settings = Settings(starter_questions=" How much is Pro? | |Where are you?|c|d|e")
+    monkeypatch.setattr("app.api.v1.chat.get_settings", lambda: settings)
+    r = client.get(f"{URL}/starters")
+    assert r.json() == {"questions": ["How much is Pro?", "Where are you?", "c", "d"]}
+
+
+def test_no_starter_questions_by_default(client):
+    assert client.get(f"{URL}/starters").json() == {"questions": []}

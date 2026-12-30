@@ -63,8 +63,8 @@ def run(coro):
 def test_repeat_submission_updates_and_keeps_higher_score():
     repo = FakeLeadRepo()
     service = LeadService(repo)
-    run(service.capture(lead(phone="9876543210", interest="Pro", message="pricing?")))
-    run(service.capture(lead(email="ASHA@example.com", name="Asha R")))  # no phone, score 30
+    run(service.capture(None, lead(phone="9876543210", interest="Pro", message="pricing?")))
+    run(service.capture(None, lead(email="ASHA@example.com", name="Asha R")))  # no phone, score 30
     [stored] = repo.items.values()
     assert (stored.name, stored.phone, stored.interest, stored.score) == (
         "Asha R", "9876543210", "Pro", 100)
@@ -73,7 +73,7 @@ def test_repeat_submission_updates_and_keeps_higher_score():
 def test_list_filters_by_min_score():
     repo = FakeLeadRepo()
     service = LeadService(repo)
-    run(service.capture(lead(email="a@x.com")))                        # 30
-    run(service.capture(lead(email="b@x.com", phone="9876543210")))   # 50
-    assert [x.email for x in run(service.list(min_score=50))] == ["b@x.com"]
-    assert len(run(service.list())) == 2
+    run(service.capture(None, lead(email="a@x.com")))                        # 30
+    run(service.capture(None, lead(email="b@x.com", phone="9876543210")))   # 50
+    assert [x.email for x in run(service.list(None, min_score=50))] == ["b@x.com"]
+    assert len(run(service.list(None))) == 2

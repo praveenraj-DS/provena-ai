@@ -15,7 +15,7 @@ import type { Source } from '@/lib/api'
 import { shortDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const ACCEPT = '.pdf,.docx,.csv,.png,.jpg,.jpeg,.webp'
+const ACCEPT = '.pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp'
 const MAX_MB = 10
 
 export function KnowledgeScreen() {
@@ -23,7 +23,7 @@ export function KnowledgeScreen() {
     <>
       <PageHeader
         title="Knowledge"
-        description="What your assistant knows. Add documents, then try them with the chat button in the corner."
+        description="Your own documents: nobody else who signs in can see them. Add some, then try them with the chat button in the corner."
       />
       <div className="space-y-4">
         <AddKnowledge />
@@ -83,7 +83,7 @@ function AddKnowledge() {
             {upload.isPending ? <Loader2 className="size-5 animate-spin" /> : <Upload className="size-5" />}
           </span>
           <span className="text-sm font-medium">Click to upload or drag and drop</span>
-          <span className="text-xs text-muted-foreground">PDF, DOCX, CSV or image (PNG, JPG) · up to {MAX_MB} MB</span>
+          <span className="text-xs text-muted-foreground">PDF, Word, Excel, PowerPoint, CSV, text or image · up to {MAX_MB} MB</span>
         </button>
         <input
           ref={input}

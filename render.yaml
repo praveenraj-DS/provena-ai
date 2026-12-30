@@ -26,6 +26,16 @@ services:
       - key: MONGO_URI
         sync: false
 
+      # Knowledge graph (optional): from your Neo4j Aura instance
+      - key: NEO4J_URI
+        sync: false
+      - key: NEO4J_USERNAME
+        sync: false
+      - key: NEO4J_PASSWORD
+        sync: false
+      - key: NEO4J_DATABASE
+        sync: false
+
       # Your settings
       # Google sign-in: the client ID, and the approved emails separated by commas
       - key: GOOGLE_CLIENT_ID
@@ -33,6 +43,8 @@ services:
       - key: ADMIN_EMAILS
         sync: false
       - key: BUSINESS_NAME
+        sync: false
+      - key: STARTER_QUESTIONS
         sync: false
       - key: CORS_ORIGINS
         value: "[]"

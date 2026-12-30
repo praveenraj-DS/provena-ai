@@ -1,13 +1,17 @@
 import asyncio
+import io
+import zipfile
+from datetime import datetime
 
 import httpx
 import pytest
 
 from app.core.errors import IngestionError
 from app.services.ingestion.loaders import (
-    fetch_url, file_type, html_to_lines, load_csv, load_docx, load_pdf,
+    fetch_url, file_type, html_to_lines, load_csv, load_docx, load_pdf, load_pptx, load_txt,
+    load_xlsx,
 )
-from tests.factories import make_docx, make_pdf
+from tests.factories import make_docx, make_pdf, make_pptx, make_xlsx
 
 # ---------- PDF ----------
 
@@ -237,16 +241,104 @@ def test_fetch_url_network_error_fails():
         _fetch(boom)
 
 
+# ---------- Excel ----------
+
+
+def test_xlsx_rows_keep_sheet_row_and_values_as_shown():
+    data = make_xlsx(
+        {"Prices": [["Price list 2027"], [], ["Plan", "Price", "Discount", "From", "Annual"],
+                    ["Basic", 19, 0.2, datetime(2027, 1, 5), True],
+                    ["Pro", 49.5, None, None, None]],
+         "Sheet2": [["City", "Phone"], ["Pune", 12345]]},
+        formats={"B4": '"$"#,##0.00', "C4": "0%", "B5": "[$₹-4009] #,##0.00"})
+    assert [(ln.sheet, ln.number, ln.row_id, ln.text) for ln in load_xlsx(data, "p.xlsx")] == [
+        ("Prices", 1, None, "Prices – Price list 2027"),
+        ("Prices", 4, 1,
+         "Prices – Plan: Basic; Price: $19; Discount: 20%; From: 2027-01-05; Annual: yes"),
+        ("Prices", 5, 2, "Prices – Plan: Pro; Price: ₹49.5"),
+        ("Sheet2", 2, 1, "City: Pune; Phone: 12345"),
+    ]
+
+
+def test_xlsx_locale_code_is_not_a_currency():
+    data = make_xlsx({"Sheet1": [["Item", "Qty"], ["Pen", 3]]}, formats={"B2": "[$-409]0"})
+    assert load_xlsx(data, "p.xlsx")[0].text == "Item: Pen; Qty: 3"
+
+
+def test_xlsx_skips_hidden_sheets():
+    data = make_xlsx({"Prices": [["Plan", "Price"], ["Pro", 49]],
+                      "Costs": [["Plan", "Our cost"], ["Pro", 11]]}, hidden=("Costs",))
+    assert [ln.sheet for ln in load_xlsx(data, "p.xlsx")] == ["Prices"]
+
+
+def test_xlsx_with_too_many_rows_fails(monkeypatch):
+    monkeypatch.setattr("app.services.ingestion.loaders.MAX_SHEET_ROWS", 2)
+    with pytest.raises(IngestionError, match="more than 2 rows"):
+        load_xlsx(make_xlsx({"S": [["a", "b"], [1, 2], [3, 4]]}), "p.xlsx")
+
+
+# ---------- PowerPoint ----------
+
+
+def test_pptx_keeps_slide_numbers_and_skips_hidden_slides_and_notes():
+    data = make_pptx([["Our plans", "Pro costs $49"], ["Draft, do not show"], ["Support"]],
+                     hidden=(2,), notes="private note", table=[["Day", "Hours"], ["Mon", "9 to 5"]])
+    assert [(ln.page, ln.number, ln.text) for ln in load_pptx(data, "d.pptx")] == [
+        (1, 1, "Our plans"), (1, 2, "Pro costs $49"),
+        (3, 1, "Support"), (3, 2, "Day | Hours"), (3, 3, "Mon | 9 to 5"),
+    ]
+
+
+@pytest.mark.parametrize("load", [load_xlsx, load_pptx])
+def test_damaged_empty_and_oversized_office_files_fail(load, monkeypatch):
+    with pytest.raises(IngestionError, match="could not be read"):
+        load(b"garbage", "x")
+    empty = make_xlsx({"S": []}) if load is load_xlsx else make_pptx([[]])
+    with pytest.raises(IngestionError, match="No readable text"):
+        load(empty, "x")
+    bomb = io.BytesIO()
+    with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("big", b"0" * 5000)
+    monkeypatch.setattr("app.services.ingestion.loaders.MAX_UNPACKED_BYTES", 1000)
+    with pytest.raises(IngestionError, match="too large once opened"):
+        load(bomb.getvalue(), "x")
+
+
+# ---------- text ----------
+
+
+def test_txt_keeps_the_files_own_line_numbers():
+    lines = load_txt("Opening hours\n\n  Mon to  Fri – 9 to 5\n".encode(), "h.txt")
+    assert [(ln.number, ln.text) for ln in lines] == [
+        (1, "Opening hours"), (3, "Mon to Fri – 9 to 5")]
+
+
+def test_txt_with_binary_content_or_nothing_fails():
+    with pytest.raises(IngestionError, match="not look like a text file"):
+        load_txt(b"MZ\x00\x01", "a.txt")
+    with pytest.raises(IngestionError, match="No readable text"):
+        load_txt(b"\n \n", "a.txt")
+
+
 # ---------- file type ----------
 
 
+def test_old_office_files_say_what_to_do():
+    with pytest.raises(IngestionError, match="pick .xlsx"):
+        file_type("prices.XLS")
+
+
+
+
 @pytest.mark.parametrize("name,expected", [("a.pdf", "pdf"), ("A.PDF", "pdf"),
-                                           ("x.y.docx", "docx"), ("d.csv", "csv")])
+                                           ("x.y.docx", "docx"), ("d.csv", "csv"),
+                                           ("p.xlsx", "xlsx"), ("d.PPTX", "pptx"),
+                                           ("n.txt", "txt"), ("n.md", "txt")])
 def test_file_type_accepts_supported(name, expected):
     assert file_type(name) == expected
 
 
-@pytest.mark.parametrize("name", ["a.txt", "a.doc", "pdf", "a.xlsx", ""])
+@pytest.mark.parametrize("name", ["a.zip", "a.exe", "pdf", ""])
 def test_file_type_rejects_others(name):
-    with pytest.raises(IngestionError, match="Supported files: PDF, DOCX, CSV"):
+    with pytest.raises(IngestionError, match="Supported files: PDF"):
         file_type(name)

@@ -7,6 +7,9 @@ show later, so each loader keeps the most precise position its format has:
     Image line in the text read from the picture
     DOCX  paragraph number (Word files have no fixed pages or lines)
     CSV   line in the file, plus the data row number
+    XLSX  sheet name + row number, as Excel shows them
+    PPTX  slide number + line on that slide
+    TXT   line in the file
     Web   line number in the cleaned page text
 """
 
@@ -17,14 +20,18 @@ import io
 import ipaddress
 import re
 import socket
+import zipfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime, time
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup, Tag
 from docx import Document
 from docx.table import Table
+from openpyxl import load_workbook
+from pptx import Presentation
 from pypdf import PdfReader
 
 from app.core.errors import IngestionError
@@ -45,9 +52,10 @@ _SPACES = re.compile(r"\s+")
 class Line:
     text: str
     number: int               # 1-based position within its page / document
-    page: int | None = None   # PDF only
-    row_id: int | None = None  # CSV only: 1 = first data row
+    page: int | None = None   # PDF page or PowerPoint slide
+    row_id: int | None = None  # CSV and Excel tables: 1 = first data row
     ocr: bool = False          # read from a picture, so it may contain mistakes
+    sheet: str | None = None   # Excel only
 
 
 def _clean(text: str) -> str:
@@ -238,6 +246,149 @@ def load_csv(data: bytes, name: str) -> list[Line]:
     return _require_text(lines, name)
 
 
+# ---------- XLSX ----------
+
+# Office files are zips, and a small one can unpack to gigabytes.
+MAX_UNPACKED_BYTES = 100 * 1024 * 1024
+MAX_SHEET_ROWS = 20_000  # per file
+
+
+def _check_unpacked_size(data: bytes, name: str) -> None:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        if sum(item.file_size for item in archive.infolist()) > MAX_UNPACKED_BYTES:
+            raise IngestionError("The file is too large once opened. Please split it.",
+                                 doc_name=name)
+
+
+def _currency(number_format: str) -> str:
+    """The currency a cell is shown with: "$", "₹", "AED"..., or nothing."""
+    coded = re.search(r"\[\$([^\]-]+)", number_format)  # [$₹-4009]
+    if coded:
+        return coded.group(1).strip()
+    plain = re.search(r"[$€£¥₹]", re.sub(r"\[[^\]]*\]", "", number_format))
+    return plain.group(0) if plain else ""
+
+
+def _cell_text(cell) -> str:
+    """The value as the sheet shows it: 0.2 as "20%", a price with its currency."""
+    value = cell.value
+    if value is None or cell.data_type == "e":  # e: an error such as #N/A
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d" if value.time() == time() else "%Y-%m-%d %H:%M")
+    if isinstance(value, time):
+        return value.strftime("%H:%M")
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, (int, float)):
+        shown = cell.number_format or ""
+        percent = "%" in shown
+        text = f"{round(value * 100 if percent else value, 6):f}"
+        text = text.rstrip("0").rstrip(".") if "." in text else text
+        if percent:
+            return f"{text}%"
+        currency = _currency(shown)
+        return f"{currency}{' ' if currency.isalpha() else ''}{text}"
+    return _clean(str(value))
+
+
+def load_xlsx(data: bytes, name: str) -> list[Line]:
+    """Every visible sheet. The first row with two or more values holds the
+    column names; rows above it (a title, a note) are kept as plain text."""
+    lines: list[Line] = []
+    book = None
+    try:
+        _check_unpacked_size(data, name)
+        # read_only: the file is streamed, or a big sheet would fill the memory.
+        # data_only: the results of formulas, not the formulas.
+        book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        rows_read = 0
+        for sheet in book.worksheets:
+            if sheet.sheet_state != "visible":
+                continue  # hidden on purpose: visitors must not see it
+            # "Sheet1" says nothing; "Prices" helps search.
+            prefix = "" if re.fullmatch(r"Sheet ?\d*", sheet.title) else f"{_clean(sheet.title)} – "
+            sheet.reset_dimensions()  # some programs save a wrong size
+            names: list[str] | None = None
+            row_id = 0
+            for number, row in enumerate(sheet.iter_rows(), start=1):
+                values = [_cell_text(cell) for cell in row]
+                filled = [v for v in values if v]
+                if not filled:
+                    continue
+                rows_read += 1
+                if rows_read > MAX_SHEET_ROWS:
+                    raise IngestionError(
+                        f"The file has more than {MAX_SHEET_ROWS:,} rows. Please split it.",
+                        doc_name=name)
+                if names is None:
+                    if len(filled) >= 2:
+                        names = _column_names(values)
+                    else:
+                        lines.append(Line(prefix + filled[0], number, sheet=sheet.title))
+                    continue
+                row_id += 1
+                parts = [f"{names[i] if i < len(names) else f'column {i + 1}'}: {v}"
+                         for i, v in enumerate(values) if v]
+                lines.append(Line(prefix + "; ".join(parts), number, row_id=row_id,
+                                  sheet=sheet.title))
+    except IngestionError:
+        raise
+    except Exception as exc:  # damaged files raise many unrelated types
+        raise IngestionError("The Excel file could not be read. If it has a password, "
+                             "remove it and try again.", doc_name=name) from exc
+    finally:
+        if book is not None:
+            book.close()
+    return _require_text(lines, name)
+
+
+# ---------- PPTX ----------
+
+def _shape_texts(shapes) -> list[str]:
+    texts: list[str] = []
+    for shape in shapes:
+        if hasattr(shape, "shapes"):  # a group
+            texts += _shape_texts(shape.shapes)
+        elif getattr(shape, "has_table", False) and shape.has_table:
+            for row in shape.table.rows:
+                cells = [_clean(cell.text) for cell in row.cells]
+                if any(cells):
+                    texts.append(" | ".join(c for c in cells if c))
+        elif shape.has_text_frame:
+            texts += [t for t in (_clean(p.text) for p in shape.text_frame.paragraphs) if t]
+    return texts
+
+
+def load_pptx(data: bytes, name: str) -> list[Line]:
+    """The text on each slide. Hidden slides and speaker notes are left out:
+    they are the presenter's own."""
+    lines: list[Line] = []
+    try:
+        _check_unpacked_size(data, name)
+        for number, slide in enumerate(Presentation(io.BytesIO(data)).slides, start=1):
+            if slide.element.get("show") in ("0", "false"):
+                continue
+            lines += [Line(text, n, page=number)
+                      for n, text in enumerate(_shape_texts(slide.shapes), start=1)]
+    except IngestionError:
+        raise
+    except Exception as exc:  # damaged files raise many unrelated types
+        raise IngestionError("The PowerPoint file could not be read. If it has a password, "
+                             "remove it and try again.", doc_name=name) from exc
+    return _require_text(lines, name)
+
+
+# ---------- TXT ----------
+
+def load_txt(data: bytes, name: str) -> list[Line]:
+    text = _decode(data)
+    if "\x00" in text:
+        raise IngestionError("This does not look like a text file.", doc_name=name)
+    cleaned = ((n, _clean(raw)) for n, raw in enumerate(text.splitlines(), start=1))
+    return _require_text([Line(t, n) for n, t in cleaned if t], name)
+
+
 # ---------- Web page ----------
 
 # Not <form>: some sites wrap the whole page in one, so only its controls go.
@@ -394,19 +545,30 @@ FILE_LOADERS = {
     "docx": load_docx,
     "csv": load_csv,
     "image": load_image,
+    "xlsx": load_xlsx,
+    "pptx": load_pptx,
+    "txt": load_txt,
 }
 
 _EXTENSIONS = {
     "pdf": "pdf", "docx": "docx", "csv": "csv",
+    "xlsx": "xlsx", "pptx": "pptx", "txt": "txt", "md": "txt",
     "png": "image", "jpg": "image", "jpeg": "image", "webp": "image",
 }
+
+_OLD_OFFICE = {"doc": "docx", "xls": "xlsx", "ppt": "pptx"}
 
 
 def file_type(filename: str) -> str:
     """The source type from the file name; IngestionError if unsupported."""
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext in _OLD_OFFICE:
+        raise IngestionError(
+            f"Old Office files (.{ext}) can't be read. Open it, choose Save As, "
+            f"pick .{_OLD_OFFICE[ext]} and upload that.", doc_name=filename)
     if ext not in _EXTENSIONS:
         raise IngestionError(
-            "Supported files: PDF, DOCX, CSV and images (PNG, JPG, WEBP).",
+            "Supported files: PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX), CSV, "
+            "text (TXT, MD) and images (PNG, JPG, WEBP).",
             doc_name=filename)
     return _EXTENSIONS[ext]

@@ -17,6 +17,9 @@ os.environ.update({
     "GOOGLE_CLIENT_ID": "",
     "ADMIN_EMAILS": "",
     "SESSION_SECRET": "",
+    "NEO4J_URI": "",
+    "STARTER_QUESTIONS": "",
+    "PINECONE_NAMESPACE": "default",
 })
 
 import pytest  # noqa: E402

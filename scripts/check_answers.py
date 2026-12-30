@@ -9,6 +9,7 @@ Uses the live index in .env and changes nothing. Exits with 1 if any fail.
 
 evals/questions.json is a list of:
     id, question
+    history   earlier turns, to test a follow-up: [{"question": "...", "answer": "..."}]
     must      texts the answer has to contain; a list inside means "any of these"
     must_not  texts it must not contain
     found     false when the documents hold no answer (default true)
@@ -29,6 +30,7 @@ from app.clients.groq import GroqLLM
 from app.clients.pinecone import get_index
 from app.core.errors import ProvenaError
 from app.repositories.vector_store import VectorStore
+from app.schemas.chat import ChatTurn
 from app.services.chat_service import ChatService
 
 QUESTIONS = Path(__file__).resolve().parent.parent / "evals" / "questions.json"
@@ -73,6 +75,10 @@ def answer_problems(q: dict, reply) -> list[str]:
     return text_problems(q, reply.answer) + (place_problems(q, places) if wanted else [])
 
 
+def history(q: dict) -> list[ChatTurn]:
+    return [ChatTurn(**turn) for turn in q.get("history", [])]
+
+
 async def run(questions: list[dict], search_only: bool) -> int:
     service = ChatService(VectorStore(get_index), GroqLLM())
     passed = 0
@@ -80,10 +86,10 @@ async def run(questions: list[dict], search_only: bool) -> int:
         reply = None
         try:
             if search_only:
-                chunks = await service.retrieve(q["question"])
+                chunks = await service.retrieve(q["question"], history(q))
                 problems = place_problems(q, [(c.metadata.doc_name, c.metadata.page) for c in chunks])
             else:
-                reply = await service.answer(q["question"])
+                reply = await service.answer(q["question"], history=history(q))
                 problems = answer_problems(q, reply)
         except ProvenaError as exc:
             problems = [f"error: {exc.message}"]

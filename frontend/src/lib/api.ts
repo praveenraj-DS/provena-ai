@@ -1,6 +1,6 @@
 // Typed client for the Provena API. Shapes mirror app/schemas/*.py.
 
-export type SourceType = 'pdf' | 'docx' | 'csv' | 'web' | 'image'
+export type SourceType = 'pdf' | 'docx' | 'csv' | 'web' | 'image' | 'xlsx' | 'pptx' | 'txt'
 export type SourceStatus = 'processing' | 'ready' | 'failed'
 
 export interface Source {
@@ -33,6 +33,11 @@ export interface ChatResponse {
   intent: 'question' | 'buying' | 'smalltalk'
 }
 
+export interface ChatTurn {
+  question: string
+  answer: string
+}
+
 export interface Lead {
   id: string
   name: string
@@ -42,6 +47,15 @@ export interface Lead {
   score: number
   created_at: string
   updated_at: string
+}
+
+export interface LeadInput {
+  name: string
+  email: string
+  phone: string
+  interest: string
+  /** The question that led to it; asking about prices raises the score. */
+  message: string
 }
 
 export interface Health {
@@ -60,6 +74,37 @@ export interface SessionInfo {
   /** null: Google sign-in is not set up on this server. */
   google_client_id: string | null
   user: SessionUser | null
+}
+
+export interface SourceGraph {
+  source_id: string
+  doc_name: string
+  status: 'none' | 'building' | 'ready' | 'failed'
+  /** AI requests a full build needs, and how many are done. */
+  requests: number
+  done: number
+  error: string | null
+  built_at: string | null
+}
+
+export interface GraphOverview {
+  configured: boolean
+  sources: SourceGraph[]
+}
+
+export interface Graph {
+  /** Best connected first. */
+  nodes: { key: string; name: string; type: string; mentions: number }[]
+  edges: { source: string; target: string; labels: string[] }[]
+  total_nodes: number
+}
+
+export interface Passage {
+  id: string
+  label: string
+  text: string
+  /** Parts of `text` that state the chosen link. */
+  quotes: string[]
 }
 
 // ---------- admin key ----------
@@ -127,6 +172,12 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return body as T
 }
 
+/** "?a=1&b=2" from the values that are set. */
+function query(values: Record<string, string | null>) {
+  const set = Object.entries(values).filter((e): e is [string, string] => e[1] !== null)
+  return set.length ? `?${new URLSearchParams(set)}` : ''
+}
+
 // ---------- endpoints ----------
 
 export const api = {
@@ -153,13 +204,23 @@ export const api = {
   deleteSource: (id: string) =>
     request<void>(`/api/v1/sources/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-  /** sourceIds: only search these sources; omit for all. */
-  chat: (message: string, sourceIds?: string[]) =>
+  /** history: earlier turns, oldest first. sourceIds: only search these sources; omit for all. */
+  chat: (message: string, history: ChatTurn[], sourceIds?: string[]) =>
     request<ChatResponse>('/api/v1/chat', {
       method: 'POST',
       // Sends the admin key so the owner's own testing isn't rate-limited.
-      body: JSON.stringify(sourceIds ? { message, source_ids: sourceIds } : { message }),
+      body: JSON.stringify({ message, history, source_ids: sourceIds }),
     }),
+  starters: () => request<{ questions: string[] }>('/api/v1/chat/starters', { admin: false }),
 
+  graphSources: () => request<GraphOverview>('/api/v1/graph/sources'),
+  buildGraph: (id: string) =>
+    request<GraphOverview>(`/api/v1/graph/sources/${encodeURIComponent(id)}/build`, { method: 'POST' }),
+  graph: (sourceId: string | null) => request<Graph>(`/api/v1/graph${query({ source_id: sourceId })}`),
+  passages: (topic: string, other: string | null, sourceId: string | null) =>
+    request<Passage[]>(`/api/v1/graph/passages${query({ topic, other, source_id: sourceId })}`),
+
+  sendLead: (lead: LeadInput) =>
+    request<{ status: string }>('/api/v1/leads', { method: 'POST', body: JSON.stringify(lead) }),
   listLeads: (minScore = 0) => request<Lead[]>(`/api/v1/leads?min_score=${minScore}`),
 }

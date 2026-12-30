@@ -40,7 +40,7 @@ export function LeadsScreen() {
     <>
       <PageHeader
         title="Leads"
-        description="Visitors who left their details. Score: email 30 · phone 20 · interest 20 · buying intent 30."
+        description="People who left their details in your chat. Only you see them. Score: email 30 · phone 20 · interest 20 · buying intent 30."
         actions={
           <Button variant="outline" onClick={exportCsv} disabled={rows.length === 0}>
             <Download /> Export CSV
@@ -79,7 +79,7 @@ export function LeadsScreen() {
             <div className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
               {search || hotOnly
                 ? 'No leads match.'
-                : 'No leads yet. They appear here when visitors leave their details in the chat.'}
+                : 'No leads yet. Try it: ask about a price in the chat, then fill in the contact form.'}
             </div>
           ) : (
             <Table>

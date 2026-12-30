@@ -1,4 +1,4 @@
-import { BookOpen, ChevronsUpDown, Home, LogOut, Users } from 'lucide-react'
+import { BookOpen, ChevronsUpDown, Home, LogOut, Network, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { ChatBubble } from '@/components/ChatBubble'
@@ -15,11 +15,12 @@ import { useHealth } from '@/hooks/queries'
 import type { SessionUser } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
-export type Screen = 'home' | 'knowledge' | 'leads'
+export type Screen = 'home' | 'knowledge' | 'graph' | 'leads'
 
 const NAV: { id: Screen; label: string; icon: typeof Home; hint: string }[] = [
   { id: 'home', label: 'Home', icon: Home, hint: 'Overview' },
   { id: 'knowledge', label: 'Knowledge', icon: BookOpen, hint: 'Sources and test chat' },
+  { id: 'graph', label: 'Graph', icon: Network, hint: 'Topics and links' },
   { id: 'leads', label: 'Leads', icon: Users, hint: 'Captured contacts' },
 ]
 

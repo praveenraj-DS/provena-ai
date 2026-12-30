@@ -45,7 +45,7 @@ def test_upload_pdf_chunks_cite_page(client, admin_headers, fakes):
 
 
 def test_upload_unsupported_type_is_422(client, admin_headers, fakes):
-    r = upload(client, admin_headers, "notes.txt", b"hello")
+    r = upload(client, admin_headers, "notes.zip", b"hello")
     assert r.status_code == 422
     assert r.json()["error"] == "ingestion_failed"
 

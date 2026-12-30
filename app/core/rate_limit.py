@@ -1,7 +1,8 @@
 """In-memory rate limits (one process, one machine: fine for the MVP).
 
-- Public routes (POST /chat, POST /leads): RATE_LIMIT_PER_MINUTE requests a
-  minute per client IP, shared across both routes. Requests from the console
+- Public routes (none for now: chat and leads need a sign-in; the website
+  chat will bring them back): RATE_LIMIT_PER_MINUTE requests a
+  minute per client IP, shared across those routes. Requests from the console
   (a Google session or the valid admin key) are not counted.
 - Wrong admin keys: ADMIN_FAILS_PER_MINUTE per IP, then every admin request
   from that IP gets 429 for the rest of the minute, so the key cannot be

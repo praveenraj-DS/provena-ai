@@ -1,7 +1,7 @@
-# Provena AI: one image that serves the API, the admin console and widget.js.
+# Provena AI: one image that serves the API and the console.
 # Used by Render (render.yaml) but works on any Docker host.
 
-# --- Stage 1: build the React console and the visitor widget ----------------
+# --- Stage 1: build the React console ----------------
 FROM node:26-slim AS ui
 WORKDIR /ui
 COPY frontend/package.json frontend/package-lock.json ./

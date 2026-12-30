@@ -68,3 +68,11 @@ def test_very_long_csv_row_is_split_and_keeps_its_row():
     chunks = chunk_lines([long], source_id="s", doc_name="a.csv", source_type="csv")
     assert len(chunks) > 1 and all(len(c.text) <= 2000 for c in chunks)
     assert {c.metadata.row_id for c in chunks} == {1}
+
+
+def test_excel_table_rows_stand_alone_and_sheets_never_mix():
+    lines = [Line("Title", 1, sheet="A"), Line("Note", 2, sheet="A"),
+             Line("Plan: Pro", 4, row_id=1, sheet="A"), Line("Plan: Max", 5, row_id=2, sheet="A"),
+             Line("Terms", 1, sheet="B")]
+    assert [(c.text, c.metadata.sheet, c.metadata.line_start) for c in chunk(lines, "xlsx")] == [
+        ("Title\nNote", "A", 1), ("Plan: Pro", "A", 4), ("Plan: Max", "A", 5), ("Terms", "B", 1)]

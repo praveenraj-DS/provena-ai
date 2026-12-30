@@ -190,6 +190,9 @@ function mount() {
   document.body.append(host)
 
   let lastQuestion = ''
+  // The last questions and answers, so "how much is it?" is understood.
+  const history: { question: string; answer: string }[] = []
+  let starters: HTMLElement | null = null
   let busy = false
   let leadForm: HTMLElement | null = null
   let leadOfferOpen = true // false once the visitor sent the form or said "Not now"
@@ -201,8 +204,22 @@ function mount() {
     if (open) {
       if (!log.childElementCount) {
         bubble('bot', `Hi! Ask me anything about us. I answer from our own documents and show where each answer comes from.`)
+        showStarters()
       }
       input.focus()
+    }
+  }
+
+  /** Example questions as buttons, until the visitor asks something. */
+  async function showStarters() {
+    const box = h('div', { class: 'starters' })
+    starters = box
+    log.append(box)
+    const reply = await fetch(`${API}/api/v1/chat/starters`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null) // only a help: the chat works without them
+    for (const q of (reply?.questions ?? []) as string[]) {
+      box.append(h('button', { type: 'button', class: 'starter', onclick: () => { input.focus(); ask(q) } }, q))
     }
   }
 
@@ -308,13 +325,14 @@ function mount() {
     busy = true
     send.disabled = true
     lastQuestion = question
+    starters?.remove()
     input.value = ''
     const asked = bubble('user', question)
     const typing = h('div', { class: 'msg bot typing', 'aria-label': 'Assistant is typing' }, h('span'), h('span'), h('span'))
     log.append(typing)
     log.scrollTop = log.scrollHeight
     try {
-      const reply = await post<ChatReply>('/api/v1/chat', { message: question })
+      const reply = await post<ChatReply>('/api/v1/chat', { message: question, history })
       typing.remove()
       const el = h('div', { class: 'msg bot' }, formatAnswer(reply.answer))
       log.append(el)
@@ -322,6 +340,8 @@ function mount() {
         log.scrollTop = log.scrollHeight
         return
       }
+      history.push({ question, answer: reply.answer.slice(0, 1000) })
+      if (history.length > 3) history.shift()
       if (!reply.found) el.classList.add('muted')
       if (reply.citations.length) el.append(citations(reply.citations))
       if (reply.intent === 'buying') showLeadForm('Want a quote or a call back? Leave your details.')

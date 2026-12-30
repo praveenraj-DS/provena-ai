@@ -1,4 +1,5 @@
-"""Lead capture: score a visitor's details and save them, one lead per email."""
+"""Lead capture: score someone's details and save them, one lead per email
+in each signed-in person's own list."""
 
 from typing import Protocol
 
@@ -13,9 +14,9 @@ POINTS_BUYING_INTENT = 30
 
 
 class LeadStore(Protocol):
-    async def upsert(self, *, email: str, name: str, phone: str | None,
+    async def upsert(self, owner: str | None, *, email: str, name: str, phone: str | None,
                      interest: str | None, score: int) -> None: ...
-    async def list(self, min_score: int = 0) -> list[Lead]: ...
+    async def list(self, owner: str | None, min_score: int = 0) -> list[Lead]: ...
 
 
 def has_buying_intent(lead: LeadCreate) -> bool:
@@ -39,11 +40,11 @@ class LeadService:
     def __init__(self, leads: LeadStore) -> None:
         self.leads = leads
 
-    async def capture(self, lead: LeadCreate) -> int:
+    async def capture(self, owner: str | None, lead: LeadCreate) -> int:
         score = score_lead(lead)
-        await self.leads.upsert(email=lead.email, name=lead.name, phone=lead.phone,
+        await self.leads.upsert(owner, email=lead.email, name=lead.name, phone=lead.phone,
                                 interest=lead.interest, score=score)
         return score
 
-    async def list(self, min_score: int = 0) -> list[Lead]:
-        return await self.leads.list(min_score)
+    async def list(self, owner: str | None, min_score: int = 0) -> list[Lead]:
+        return await self.leads.list(owner, min_score)

@@ -10,7 +10,7 @@ from pymongo.errors import PyMongoError
 
 from app.api.v1 import health
 from app.api.v1.router import api_router
-from app.clients import mongo
+from app.clients import mongo, neo4j
 from app.core.body_limit import BodyLimitMiddleware
 from app.core.config import get_settings
 from app.core import rate_limit
@@ -40,6 +40,7 @@ async def lifespan(app: FastAPI):
         log.warning("MongoDB not reachable at startup: %s", exc.__class__.__name__)
     yield
     await mongo.close()
+    await neo4j.close()
 
 
 async def handle_provena_error(request: Request, exc: ProvenaError) -> JSONResponse:

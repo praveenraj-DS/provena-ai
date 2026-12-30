@@ -13,11 +13,11 @@ from typing import Any
 from pinecone.exceptions import PineconeException
 
 from app.clients.pinecone import TEXT_FIELD
+from app.core.config import get_settings
 from app.core.errors import RetrievalError
 from app.schemas.chat import RetrievedChunk
 from app.schemas.sources import Chunk, ChunkMetadata
 
-NAMESPACE = "default"
 UPSERT_BATCH = 96    # Pinecone's limit per upsert_records call (integrated embedding)
 DELETE_BATCH = 1000  # Pinecone's limit per delete call
 
@@ -47,6 +47,7 @@ class VectorStore:
         # A factory, not an index, so routes that never touch Pinecone
         # (like listing sources) do not need it to be reachable.
         self._index_factory = index_factory
+        self._namespace = get_settings().pinecone_namespace
 
     async def _run(self, fn: Callable[[], Any]) -> Any:
         try:
@@ -60,7 +61,7 @@ class VectorStore:
         def work() -> None:
             index = self._index_factory()
             for i in range(0, len(records), UPSERT_BATCH):
-                index.upsert_records(namespace=NAMESPACE, records=records[i:i + UPSERT_BATCH])
+                index.upsert_records(namespace=self._namespace, records=records[i:i + UPSERT_BATCH])
 
         await self._run(work)
 
@@ -69,12 +70,14 @@ class VectorStore:
         """The chunks most similar to the query, best first; optionally only
         from the given sources."""
         q: dict[str, Any] = {"top_k": top_k, "inputs": {TEXT_FIELD: query}}
+        if source_ids is not None and not source_ids:
+            return []  # nothing to search in; without a filter it would be everything
         if source_ids:
             q["filter"] = {"source_id": {"$in": list(source_ids)}}
 
         def work():
             return self._index_factory().search(
-                namespace=NAMESPACE, query=q, fields=[TEXT_FIELD, *_META_FIELDS],
+                namespace=self._namespace, query=q, fields=[TEXT_FIELD, *_META_FIELDS],
             )
 
         res = await self._run(work)
@@ -86,7 +89,7 @@ class VectorStore:
             return []
 
         def work():
-            return self._index_factory().fetch(ids=list(ids), namespace=NAMESPACE)
+            return self._index_factory().fetch(ids=list(ids), namespace=self._namespace)
 
         res = await self._run(work)
         found = []
@@ -102,10 +105,10 @@ class VectorStore:
 
         def work() -> int:
             index = self._index_factory()
-            ids = [v.id for page in index.list(prefix=f"{source_id}:", namespace=NAMESPACE)
+            ids = [v.id for page in index.list(prefix=f"{source_id}:", namespace=self._namespace)
                    for v in page.vectors]
             for i in range(0, len(ids), DELETE_BATCH):
-                index.delete(ids=ids[i:i + DELETE_BATCH], namespace=NAMESPACE)
+                index.delete(ids=ids[i:i + DELETE_BATCH], namespace=self._namespace)
             return len(ids)
 
         return await self._run(work)

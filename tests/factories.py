@@ -3,6 +3,9 @@
 import io
 
 from docx import Document
+from openpyxl import Workbook
+from pptx import Presentation
+from pptx.util import Inches
 
 from app.core.errors import RetrievalError
 from app.schemas.leads import Lead
@@ -60,6 +63,46 @@ def make_docx(paragraphs: list[str], table: list[list[str]] | None = None,
     return buf.getvalue()
 
 
+def make_xlsx(sheets: dict[str, list[list]], hidden: tuple[str, ...] = (),
+              formats: dict[str, str] | None = None) -> bytes:
+    """`formats`: cell -> number format, applied to the first sheet."""
+    book = Workbook()
+    book.remove(book.active)
+    for title, rows in sheets.items():
+        ws = book.create_sheet(title)
+        for row in rows:
+            ws.append(row)
+        if title in hidden:
+            ws.sheet_state = "hidden"
+    for cell, number_format in (formats or {}).items():
+        book.worksheets[0][cell].number_format = number_format
+    buf = io.BytesIO()
+    book.save(buf)
+    return buf.getvalue()
+
+
+def make_pptx(slides: list[list[str]], hidden: tuple[int, ...] = (), notes: str = "",
+              table: list[list[str]] | None = None) -> bytes:
+    """One text box per slide with a paragraph per entry; `table` goes on the last."""
+    deck = Presentation()
+    box = (Inches(1), Inches(1), Inches(5), Inches(3))
+    for number, texts in enumerate(slides, start=1):
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        slide.shapes.add_textbox(*box).text_frame.text = "\n".join(texts)
+        if number in hidden:
+            slide.element.set("show", "0")
+        if notes:
+            slide.notes_slide.notes_text_frame.text = notes
+    if table:
+        grid = slide.shapes.add_table(len(table), len(table[0]), *box).table
+        for r, row in enumerate(table):
+            for c, value in enumerate(row):
+                grid.cell(r, c).text = value
+    buf = io.BytesIO()
+    deck.save(buf)
+    return buf.getvalue()
+
+
 # ---------- fakes ----------
 
 
@@ -73,11 +116,18 @@ class FakeSourceRepo:
     async def get(self, source_id: str) -> Source | None:
         return self.items.get(source_id)
 
-    async def find_by_name(self, doc_name: str) -> list[Source]:
-        return [s for s in self.items.values() if s.doc_name == doc_name]
+    async def find_by_name(self, owner: str | None, doc_name: str) -> list[Source]:
+        return [s for s in self.items.values() if s.owner == owner and s.doc_name == doc_name]
 
-    async def list(self) -> list[Source]:
-        return sorted(self.items.values(), key=lambda s: s.created_at, reverse=True)
+    async def ids(self, owner: str | None) -> list[str]:
+        return [s.id for s in await self.list(owner)]
+
+    async def everyones_ids(self) -> list[str]:
+        return list(self.items)
+
+    async def list(self, owner: str | None) -> list[Source]:
+        mine = [s for s in self.items.values() if s.owner == owner]
+        return sorted(mine, key=lambda s: s.created_at, reverse=True)
 
     async def set_status(self, source_id: str, status: SourceStatus, *,
                          chunk_count: int = 0, error: str | None = None,
@@ -97,24 +147,25 @@ class FakeLeadRepo:
     """Same rules as LeadRepository.upsert, in memory."""
 
     def __init__(self) -> None:
-        self.items: dict[str, Lead] = {}  # by email
+        self.items: dict[tuple[str | None, str], Lead] = {}  # by owner and email
 
-    async def upsert(self, *, email: str, name: str, phone: str | None,
+    async def upsert(self, owner: str | None, *, email: str, name: str, phone: str | None,
                      interest: str | None, score: int) -> None:
-        old = self.items.get(email)
+        old = self.items.get((owner, email))
         if old is None:
-            self.items[email] = Lead(name=name, email=email, phone=phone,
+            self.items[owner, email] = Lead(name=name, email=email, phone=phone,
                                      interest=interest, score=score)
             return
-        self.items[email] = old.model_copy(update={
+        self.items[owner, email] = old.model_copy(update={
             "name": name,
             "phone": phone or old.phone,
             "interest": interest or old.interest,
             "score": max(old.score, score),
         })
 
-    async def list(self, min_score: int = 0) -> list[Lead]:
-        leads = [lead for lead in self.items.values() if lead.score >= min_score]
+    async def list(self, owner: str | None, min_score: int = 0) -> list[Lead]:
+        leads = [lead for (who, _), lead in self.items.items()
+                 if who == owner and lead.score >= min_score]
         return sorted(leads, key=lambda lead: lead.created_at, reverse=True)
 
 

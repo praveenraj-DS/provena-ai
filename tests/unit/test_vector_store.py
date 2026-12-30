@@ -40,3 +40,7 @@ def test_fetch_returns_chunks_in_order_and_skips_missing():
 
 def test_fetch_with_no_ids_skips_the_call():
     assert asyncio.run(VectorStore(lambda: None).fetch([])) == []
+
+
+def test_an_empty_selection_finds_nothing_instead_of_everything():
+    assert asyncio.run(VectorStore(lambda: None).search("q", source_ids=[])) == []

@@ -1,45 +1,38 @@
 import pytest
+from fastapi import Depends
 
-from app.api.deps import get_chat_service, get_lead_service
 from app.core.config import get_settings
-from app.core.rate_limit import SlidingWindow
-from app.services.chat_service import ChatService
-from app.services.lead_service import LeadService
-from tests.factories import FakeLeadRepo
-from tests.unit.test_chat_service import PRO, FakeLLM, FakeSearch, ok
+from app.core.rate_limit import SlidingWindow, limit_public
 
 LIMIT = get_settings().rate_limit_per_minute
 ADMIN_FAILS = get_settings().admin_fails_per_minute
 
 
 @pytest.fixture
-def services(app):
-    app.dependency_overrides[get_chat_service] = lambda: ChatService(
-        FakeSearch([PRO]), FakeLLM(*[ok()] * 100))
-    app.dependency_overrides[get_lead_service] = lambda: LeadService(FakeLeadRepo())
-    yield
-    app.dependency_overrides.clear()
+def public(app):
+    """No route is public for now, so two stand-ins that use the same check."""
+    for path in ("/one", "/two"):
+        app.post(path, dependencies=[Depends(limit_public)])(lambda: {})
 
 
-def chat(client, **kw):
-    return client.post("/api/v1/chat", json={"message": "What does Pro cost?"}, **kw)
+def visit(client, path="/one", **kw):
+    return client.post(path, **kw)
 
 
-def test_public_routes_share_a_per_minute_limit(client, services):
+def test_public_routes_share_a_per_minute_limit(client, public):
     for _ in range(LIMIT - 1):
-        assert chat(client).status_code == 200
-    lead = client.post("/api/v1/leads", json={"name": "A", "email": "a@x.com"})
-    assert lead.status_code == 202  # request number LIMIT, still allowed
-    r = chat(client)
+        assert visit(client).status_code == 200
+    assert visit(client, "/two").status_code == 200  # request number LIMIT, still allowed
+    r = visit(client)
     assert r.status_code == 429
     assert r.json()["error"] == "rate_limited"
     assert 1 <= int(r.headers["Retry-After"]) <= 60
-    assert client.post("/api/v1/leads", json={"name": "A", "email": "a@x.com"}).status_code == 429
+    assert visit(client, "/two").status_code == 429
 
 
-def test_owner_with_admin_key_is_not_limited(client, services, admin_headers):
+def test_owner_with_admin_key_is_not_limited(client, public, admin_headers):
     for _ in range(LIMIT + 5):
-        assert chat(client, headers=admin_headers).status_code == 200
+        assert visit(client, headers=admin_headers).status_code == 200
 
 
 def test_health_is_not_limited(client):
@@ -108,12 +101,12 @@ def test_client_ip_header_is_configurable():
     assert client_ip(req, s) == "5.5.5.5"
 
 
-def test_chat_does_not_reveal_the_admin_key_to_a_guesser(client, services, admin_headers):
+def test_public_route_does_not_reveal_the_admin_key_to_a_guesser(client, public, admin_headers):
     for i in range(max(LIMIT, ADMIN_FAILS) + 1):
-        r = chat(client, headers={"X-Admin-Key": f"guess-{i}"})
+        r = visit(client, headers={"X-Admin-Key": f"guess-{i}"})
     assert r.status_code == 429
     # The right key must look exactly like a wrong one now.
-    assert chat(client, headers=admin_headers).status_code == 429
+    assert visit(client, headers=admin_headers).status_code == 429
     # And those guesses count towards the admin lockout.
     assert client.get("/api/v1/admin/ping", headers=admin_headers).status_code == 429
 

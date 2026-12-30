@@ -145,7 +145,7 @@ def test_meta_web_with_url_is_valid():
 
 def test_meta_rejects_unknown_source_type():
     with pytest.raises(ValidationError):
-        make_meta(source_type="xlsx")
+        make_meta(source_type="zip")
 
 
 @pytest.mark.parametrize("field", ["page", "line_start", "line_end"])

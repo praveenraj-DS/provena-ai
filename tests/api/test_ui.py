@@ -5,16 +5,13 @@ from app.main import create_app
 
 def build(tmp_path):
     (tmp_path / "index.html").write_text("<!doctype html><title>console</title>")
-    (tmp_path / "widget.js").write_text("console.log('widget')")
     return TestClient(create_app(ui_dir=tmp_path), raise_server_exceptions=False)
 
 
-def test_console_and_widget_are_served(tmp_path):
+def test_console_is_served(tmp_path):
     client = build(tmp_path)
     r = client.get("/")
     assert r.status_code == 200 and "console" in r.text
-    r = client.get("/widget.js")
-    assert r.status_code == 200 and "javascript" in r.headers["content-type"]
 
 
 def test_api_routes_still_win_over_ui(tmp_path):
@@ -45,7 +42,6 @@ def test_pages_are_rechecked_and_hashed_assets_cached(tmp_path):
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "index-abc.js").write_text("1")
     assert client.get("/").headers["Cache-Control"] == "no-cache"
-    assert client.get("/widget.js").headers["Cache-Control"] == "no-cache"
     assert "immutable" in client.get("/assets/index-abc.js").headers["Cache-Control"]
     missing = client.get("/assets/old.js")
     assert missing.status_code == 404 and "immutable" not in missing.headers.get("Cache-Control", "")

@@ -3,12 +3,39 @@
 Enhancements are discussed and agreed here before any code is written.
 
 ## In progress
-- **Google login for the admin console, test version.** Up to 5 approved Google accounts, all
-  with the same access. The approved emails are kept in a private setting, never in this repo.
+- **Google login for the admin console, test version.** Up to 5 approved Google accounts, each
+  with their own documents. The approved emails are kept in a private setting, never in this repo.
   Admin key stays as a backup until login is confirmed working. Status: built; confirm on the live site, then retire the admin key as the daily sign-in.
 
+- **Private spaces.** Each signed-in person has their own documents, chat, graph and leads.
+  Status: built locally, not pushed yet.
+- **Step 1, better chat.** Status: built locally, not pushed yet.
+  - Follow-up questions: "and how much does it cost?" is understood from the questions before it.
+  - Starter questions: visitors see what they can ask (`STARTER_QUESTIONS`).
+  - More file types: Excel, PowerPoint and text files.
+
+## Next (one step at a time, each agreed before it starts)
+- **Step 2, find and fix gaps:** missing-answers report, quick answers, "Needs you" list on Home.
+  Save only the questions that could not be answered, delete them after a set time, tell visitors.
+- **Step 3, ready for any business:** assistant settings page (tone, instructions, business name,
+  starter questions), add a whole website, document health check.
+
 ## Later
+- Keep web pages up to date, lead emails, draft replies to leads, chat page with its own link,
+  summary after upload, usage counter, data protection page, document groups.
 - **Admin login, production version** (after the test version is approved): Owner and Staff
   levels, adding and removing people from the console, a record of who did what.
-- **Google login for chat visitors.** Would allow saved chat history, private documents and
+- **Website visitors** (decided 2026-12-30: later). For now people sign in, add their documents and
+  chat in the console, where the contact form also demonstrates leads. The website chat's code stays,
+  but it is switched off: chat needs a sign-in. To decide first: whose documents may it answer from?
+  Google login for chat visitors. Would allow saved chat history, private documents and
   per-person limits. Chat stays open without login until then.
+
+## Knowledge graph (Neo4j): level 1 built, not pushed yet
+Idea from [Kotaemon](https://github.com/cinnamon/kotaemon) (which uses GraphRAG with local files, not Neo4j).
+- **Level 1, see it (done):** pull topics and links out of each source, store them in Neo4j, show them as
+  nodes and edges in the console. Clicking one shows the passages it came from.
+- **Level 2, check it:** use the graph for a document health check (contradictions, gaps).
+- **Level 3, answer with it:** use linked passages in chat and show the part of the graph used.
+  Keep it only if `scripts/check_answers.py` scores better than without it.
+- Rules: chat keeps working when Neo4j is down; deleting a source deletes its part of the graph.

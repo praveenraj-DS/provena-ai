@@ -37,7 +37,7 @@ class GroqLLM:
         self.model = s.model_name
         self.temperature = s.temperature
 
-    async def complete_json(self, messages: list[dict[str, str]]) -> str:
+    async def complete_json(self, messages: list[dict[str, str]], max_tokens: int = 2000) -> str:
         client = self._client or get_groq()
         try:
             resp = await client.chat.completions.create(
@@ -47,7 +47,7 @@ class GroqLLM:
                 response_format={"type": "json_object"},
                 reasoning_effort="low",     # gpt-oss: short thinking, faster answers
                 include_reasoning=False,
-                max_completion_tokens=2000,  # room for long answers in any language
+                max_completion_tokens=max_tokens,  # default: room for long answers in any language
             )
         except groq.BadRequestError as exc:
             if _is_invalid_json(exc):

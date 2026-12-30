@@ -1,6 +1,5 @@
-import { AlertCircle, ArrowRight, Check, CheckCircle2, Code2, Copy, FileText, Flame, Loader2, UserPlus, Users } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import { toast } from 'sonner'
+import { AlertCircle, CheckCircle2, FileText, Flame, Loader2, UserPlus, Users } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import { PageHeader } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
@@ -63,7 +62,7 @@ export function HomeScreen() {
         />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_380px]">
+      <div className="mt-4">
         <Card>
           <CardHeader>
             <CardTitle>Recent activity</CardTitle>
@@ -83,7 +82,6 @@ export function HomeScreen() {
             )}
           </CardContent>
         </Card>
-        <EmbedCard />
       </div>
     </>
   )
@@ -190,54 +188,5 @@ function Activity({ sources, leads }: { sources: Source[]; leads: Lead[] }) {
         </li>
       ))}
     </ul>
-  )
-}
-
-function EmbedCard() {
-  const [copied, setCopied] = useState(false)
-  const snippet = `<script src="${window.location.origin}/widget.js" data-title="Ask us" defer></script>`
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(snippet)
-    } catch {
-      toast.error('Your browser blocked copying. Select the code and copy it by hand.')
-      return
-    }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Code2 className="size-4" /> Add the chat to your website
-        </CardTitle>
-        <CardDescription>
-          Paste this before <code className="text-xs">&lt;/body&gt;</code> on any page. Visitors get
-          cited answers, and interested ones can leave their details.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <pre className="rounded-lg bg-neutral-950 p-3 text-xs leading-relaxed break-all whitespace-pre-wrap text-neutral-100">
-          {snippet}
-        </pre>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={copy}>
-            {copied ? <Check /> : <Copy />} {copied ? 'Copied' : 'Copy'}
-          </Button>
-          <Button variant="ghost" size="sm" asChild>
-            <a href="/widget-demo.html" target="_blank" rel="noreferrer">
-              Preview <ArrowRight />
-            </a>
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Add your website's address to <code>CORS_ORIGINS</code> in the server's settings
-          (Render: Environment tab; locally: <code>.env</code>) so the widget may call the API.
-        </p>
-      </CardContent>
-    </Card>
   )
 }

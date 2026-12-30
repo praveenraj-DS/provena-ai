@@ -6,11 +6,11 @@ import pytest
 
 from app.core.errors import RetrievalError, ValidationFailed
 from app.repositories.vector_store import _to_retrieved
-from app.schemas.chat import Citation, RetrievedChunk
+from app.schemas.chat import ChatTurn, Citation, RetrievedChunk
 from app.schemas.sources import ChunkMetadata
 from app.services.chat_service import (
     NOT_FOUND_ANSWER, ChatService, build_messages, detect_intent, parse_answer,
-    heading_matches, smalltalk_reply,
+    heading_matches, plan_lookup, smalltalk_reply,
 )
 
 
@@ -401,3 +401,109 @@ def test_bare_source_ids_become_page_names():
     assert parse_answer(ok("S1 says $49."), [PRO]).answer == "page 1 says $49."
     s3 = chunk(0, "Files are kept in Amazon S1 buckets", page=4)
     assert parse_answer(ok("Uses Amazon S1."), [s3]).answer == "Uses Amazon S1."
+
+
+# ---------- follow-up questions ----------
+
+
+def turns(*questions):
+    return [ChatTurn(question=q, answer="An answer.") for q in questions]
+
+
+def test_first_question_is_searched_as_it_is():
+    assert plan_lookup("How much is it?").queries == ("How much is it?",)
+
+
+@pytest.mark.parametrize("message", ["and how much does it cost?", "Price?", "¿Y cuánto cuesta?",
+                                     "what about support for teams?", "Tell me more"])
+def test_follow_up_is_searched_with_the_question_before_it(message):
+    look = plan_lookup(message, turns("What is in the Pro plan?"))
+    assert look.queries == (f"What is in the Pro plan? {message}", message)
+
+
+@pytest.mark.parametrize("message", ["Where is your office located in Pune?", "What is RAG?",
+                                     "Is it possible to get a refund?"])
+def test_new_topic_is_searched_alone_and_in_context_only_if_nothing_is_found(message):
+    look = plan_lookup(message, turns("What is in the Pro plan?"))
+    assert look.queries == (message,) and look.in_context.startswith("What is in the Pro plan?")
+
+
+def test_follow_up_goes_back_to_where_the_topic_started():
+    history = turns("Where are you located?", "What does the Pro plan include?", "and its price?")
+    look = plan_lookup("is it billed monthly?", history)
+    assert look.queries[0] == ("What does the Pro plan include? and its price? is it billed monthly?")
+
+
+def test_small_talk_in_between_is_ignored():
+    look = plan_lookup("how much is it?", turns("What is the Pro plan?", "thanks"))
+    assert look.queries[0] == "What is the Pro plan? how much is it?"
+
+
+def test_a_new_number_replaces_the_earlier_one():
+    look = plan_lookup("what about week 16?", turns("What do I learn in week 15?"))
+    assert look.asked == "what about week 16?"
+    assert "15" not in look.queries[0] and "week 16" in look.queries[0]
+
+
+def test_an_earlier_number_counts_only_when_the_question_refers_to_it():
+    asked = "What do I learn in week 15?"
+    assert plan_lookup("tell me more about it", turns(asked)).asked == asked
+    assert plan_lookup("Refund policy?", turns(asked)).asked == "Refund policy?"
+    # "it" is RAG here, not week 15.
+    assert plan_lookup("how is it used?", turns(asked, "What is RAG?")).asked == "how is it used?"
+
+
+class SearchByWord(FakeSearch):
+    """Finds the chunks that share a word with the query."""
+
+    async def search(self, query, top_k=5, source_ids=None):
+        self.queries.append((query, top_k))
+        return [h for h in self.hits if set(h.text.lower().split()) & set(query.lower().split())]
+
+
+def test_follow_up_answer_uses_both_searches_and_shows_the_conversation():
+    search, llm = SearchByWord([PRO, PHONE]), FakeLLM(ok())
+    service = ChatService(search, llm)
+    r = asyncio.run(service.answer("how much is it?", history=turns("Tell me about pro please")))
+    assert r.found and len(llm.calls) == 1  # no extra model request
+    user = llm.calls[0][1]["content"]
+    assert "Visitor: Tell me about pro please\nAssistant: An answer." in user
+    assert "not a source" in user and user.endswith("Visitor question: how much is it?")
+
+
+def test_best_score_of_the_two_searches_wins():
+    class TwoSearches(FakeSearch):
+        async def search(self, query, top_k=5, source_ids=None):
+            low, high = PRO.model_copy(update={"score": 0.2}), PRO.model_copy(update={"score": 0.6})
+            return [PHONE, low] if query == "price?" else [high]
+    llm = FakeLLM(ok())
+    asyncio.run(ChatService(TwoSearches([PRO, PHONE]), llm).answer("price?", history=turns("What is in Pro?")))
+    user = llm.calls[0][1]["content"]
+    assert user.index("Pro plan") < user.index("Phone support") and user.count("Pro plan: $49") == 1
+
+
+def test_nothing_found_alone_is_searched_again_in_context():
+    search = SearchByWord([PRO])
+    llm = FakeLLM(ok())
+    r = asyncio.run(ChatService(search, llm).answer(
+        "Wie viel kostet der Tarif im Monat", history=turns("Tell me about pro please")))
+    assert r.found and len(search.queries) == 2
+
+
+def test_long_history_is_cut():
+    history = [ChatTurn(question="q" * 2000, answer="a" * 4000)] * 10
+    user = build_messages("Q?", [PRO], "Acme", history)[1]["content"]
+    assert user.count("Visitor: ") == 3 and len(user) < 3000
+
+
+# ---------- where a passage is, per file type ----------
+
+
+def test_labels_name_the_slide_or_the_sheet_and_row():
+    slide = chunk(0, "Our plans", source_type="pptx", doc_name="d.pptx", page=3,
+                  line_start=1, line_end=4)
+    row = chunk(1, "Plan: Pro", source_type="xlsx", doc_name="p.xlsx", sheet="Prices",
+                line_start=5, line_end=5)
+    r = parse_answer(ok("See S1.", ["S1", "S2"]), [slide, row])
+    assert [c.label for c in r.citations] == ["d.pptx · slide 3", "p.xlsx · Prices · row 5"]
+    assert r.answer == "See slide 3."

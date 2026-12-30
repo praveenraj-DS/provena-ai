@@ -12,7 +12,7 @@ from pymongo import ASCENDING, DESCENDING, AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import PyMongoError
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.errors import DependencyUnavailable
 
 log = logging.getLogger(__name__)
@@ -52,8 +52,10 @@ async def ping() -> bool:
     if _client is None:
         return False
     try:
-        # Cap the wait so /health stays fast when MongoDB is down.
-        await asyncio.wait_for(_client.admin.command("ping"), timeout=1.0)
+        # Cap the wait so /health answers within Render's 5 s limit when MongoDB
+        # is down. Opening a new connection to a far-away database takes over
+        # 1 s, so a shorter cap reports "down" when it is not.
+        await asyncio.wait_for(_client.admin.command("ping"), timeout=3.0)
         return True
     except (PyMongoError, TimeoutError):
         return False
@@ -62,7 +64,13 @@ async def ping() -> bool:
 async def ensure_indexes() -> None:
     """Create the indexes the app relies on. Safe to run on every startup."""
     db = get_db()
-    # One lead per email (LEAD-3).
-    await db.leads.create_index([("email", ASCENDING)], unique=True, name="email_unique")
+    # One lead per email (LEAD-3), for each person signed in.
+    await db.leads.create_index([("owner", ASCENDING), ("email", ASCENDING)], unique=True,
+                                name="owner_email_unique")
+    # The index from before that would stop two people having the same lead.
+    # Only the deployed app drops it: a local run may share its database, and
+    # must not change it before the new version is live.
+    if get_settings().app_env == "production" and "email_unique" in await db.leads.index_information():
+        await db.leads.drop_index("email_unique")
     await db.leads.create_index([("created_at", DESCENDING)], name="created_at_desc")
     await db.sources.create_index([("created_at", DESCENDING)], name="created_at_desc")

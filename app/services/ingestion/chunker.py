@@ -2,15 +2,16 @@
 
 Rules:
 - A chunk is whole lines, never half a line, so its line range is exact.
-- A chunk never spans two PDF pages, so it cites one page.
+- A chunk never spans two PDF pages, slides or Excel sheets, so it cites one place.
 - Neighbouring chunks share up to `overlap_chars` of lines, so a sentence
   split across a boundary is still found whole in one of them.
-- A CSV row is always its own chunk (one product or record per chunk), unless
-  it is longer than `CSV_MAX_CHARS`: then it is split like a long line.
+- A CSV or Excel table row is always its own chunk (one product or record per chunk), unless
+  it is longer than `ROW_MAX_CHARS`: then it is split like a long line.
 - A single line longer than `max_chars` is cut at spaces into several
   chunks that all cite that same line.
 """
 
+from dataclasses import replace
 from itertools import groupby
 
 from app.schemas.sources import Chunk, ChunkMetadata, SourceType
@@ -18,7 +19,7 @@ from app.services.ingestion.loaders import Line
 
 MAX_CHARS = 800
 OVERLAP_CHARS = 100
-CSV_MAX_CHARS = 2000  # beyond this, search ignores the end of the text
+ROW_MAX_CHARS = 2000  # beyond this, search ignores the end of the text
 
 
 def _split_long(line: Line, max_chars: int) -> list[Line]:
@@ -37,7 +38,7 @@ def _split_long(line: Line, max_chars: int) -> list[Line]:
     out = []
     for p in pieces:
         out.extend(p[i:i + max_chars] for i in range(0, len(p), max_chars))
-    return [Line(p, line.number, line.page, line.row_id) for p in out]
+    return [replace(line, text=p) for p in out]
 
 
 def _windows(lines: list[Line], max_chars: int, overlap_chars: int) -> list[list[Line]]:
@@ -76,14 +77,15 @@ def chunk_lines(
     max_chars: int = MAX_CHARS,
     overlap_chars: int = OVERLAP_CHARS,
 ) -> list[Chunk]:
-    if source_type == "csv":
-        windows = [[piece] for line in lines for piece in _split_long(line, CSV_MAX_CHARS)]
-    else:
-        expanded = [piece for line in lines for piece in _split_long(line, max_chars)]
-        windows = []
-        # Lines arrive in page order; group so no chunk crosses a page.
-        for _, page_lines in groupby(expanded, key=lambda ln: ln.page):
-            windows.extend(_windows(list(page_lines), max_chars, overlap_chars))
+    windows: list[list[Line]] = []
+    # Lines arrive in page order; group so no chunk crosses a page or a sheet.
+    for (_, _, is_row), group in groupby(
+            lines, key=lambda ln: (ln.page, ln.sheet, ln.row_id is not None)):
+        if is_row:
+            windows += [[piece] for line in group for piece in _split_long(line, ROW_MAX_CHARS)]
+        else:
+            expanded = [piece for line in group for piece in _split_long(line, max_chars)]
+            windows += _windows(expanded, max_chars, overlap_chars)
 
     chunks = []
     for n, window in enumerate(windows):
@@ -96,6 +98,7 @@ def chunk_lines(
                 doc_name=doc_name,
                 source_id=source_id,
                 page=first.page,
+                sheet=first.sheet,
                 line_start=first.number,
                 line_end=max(line.number for line in window),
                 url=url,

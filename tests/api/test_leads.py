@@ -1,4 +1,5 @@
 import pytest
+from fastapi.testclient import TestClient
 
 from app.api.deps import get_lead_service
 from app.services.lead_service import LeadService
@@ -15,12 +16,18 @@ def repo(app):
     app.dependency_overrides.clear()
 
 
-def test_submit_is_public_and_echoes_nothing(client, repo):
+@pytest.fixture
+def client(client, admin_headers):
+    client.headers.update(admin_headers)
+    return client
+
+
+def test_submit_echoes_nothing(client, repo):
     r = client.post(URL, json={"name": "Asha", "email": "asha@example.com",
                                "phone": "+91 98765-43210", "message": "Can I book a demo?"})
     assert r.status_code == 202
     assert r.json() == {"status": "received"}
-    assert repo.items["asha@example.com"].score == 80
+    assert repo.items[None, "asha@example.com"].score == 80
 
 
 def test_resubmit_does_not_reveal_stored_data(client, repo):
@@ -35,8 +42,11 @@ def test_submit_validates(client, repo):
     assert r.status_code == 422
 
 
-def test_list_needs_admin_key(client, repo):
-    assert client.get(URL).status_code == 401
+def test_leads_need_a_sign_in(app, repo):
+    anyone = TestClient(app)
+    assert anyone.get(URL).status_code == 401
+    assert anyone.post(URL, json={"name": "A", "email": "a@x.com"}).status_code == 401
+    assert repo.items == {}
 
 
 def test_list_with_min_score(client, repo, admin_headers):

@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     app_env: str = "development"
     # The business the bot speaks for (shown to the model in its instructions).
     business_name: str = "our company"
+    # Buttons shown before a visitor's first question, separated by "|".
+    starter_questions: Annotated[list[str], NoDecode] = []
     # Other websites allowed to call the API from a browser: the sites that
     # embed widget.js. The console is served by this API, so it needs no entry.
     # In .env: CORS_ORIGINS=["https://www.example.com"], or just the addresses
@@ -24,7 +26,9 @@ class Settings(BaseSettings):
     admin_api_key: SecretStr
     # Google sign-in for the console (off while google_client_id is empty).
     # The client ID is public. Only admin_emails get in: Gmail or Google
-    # Workspace addresses, separated by commas.
+    # Workspace addresses, separated by commas. Each person sees only their own
+    # documents and leads. The first address shares the main account with the
+    # admin key: keep it first, or its data shows up for whoever replaces it.
     google_client_id: str = ""
     admin_emails: Annotated[list[str], NoDecode] = []
     # Signs the console's session cookies: a long random value.
@@ -40,6 +44,9 @@ class Settings(BaseSettings):
     # Vector store (Pinecone)
     pinecone_api_key: SecretStr
     pinecone_index: str = "provena-chunks"
+    # A separate space inside the index. Use another one (with another MONGO_DB)
+    # to try things out without touching the live site's documents.
+    pinecone_namespace: str = "default"
     pinecone_cloud: str = "aws"
     pinecone_region: str = "us-east-1"
     pinecone_embed_model: str = "llama-text-embed-v2"
@@ -73,6 +80,12 @@ class Settings(BaseSettings):
     mongo_uri: str
     mongo_db: str = "provena"
 
+    # Knowledge graph (Neo4j); off while neo4j_uri is empty
+    neo4j_uri: str = ""
+    neo4j_username: str = "neo4j"
+    neo4j_password: SecretStr = SecretStr("")
+    neo4j_database: str = ""  # empty: the server's default database
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_origins(cls, v):
@@ -80,6 +93,13 @@ class Settings(BaseSettings):
             v = json.loads(v) if v.strip().startswith("[") else v.split(",")
         # Browsers send origins without a trailing slash; one here never matches.
         return [o.strip().rstrip("/") for o in v if o.strip()]
+
+    @field_validator("starter_questions", mode="before")
+    @classmethod
+    def parse_starters(cls, v):
+        if isinstance(v, str):
+            v = json.loads(v) if v.strip().startswith("[") else v.split("|")
+        return [" ".join(q.split()) for q in v if q.strip()][:4]  # more would hide the chat
 
     @field_validator("admin_emails", mode="before")
     @classmethod

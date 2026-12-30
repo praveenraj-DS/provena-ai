@@ -21,7 +21,7 @@ copy .env.example .env
 # 5. Create the Pinecone index once
 python -m scripts.init_pinecone
 
-# 6. Build the console and chat widget (needs Node.js 20+)
+# 6. Build the console (needs Node.js 20+)
 cd frontend && npm install && npm run build && cd ..
 
 # 7. Run the API; it also serves the console
@@ -37,12 +37,21 @@ header `X-Admin-Key: <ADMIN_API_KEY>`. `GET /health` shows whether MongoDB is re
 
 ### Console screens
 
-- **Home**: sources ready, leads this week, hot leads, recent activity, and the widget embed code.
-- **Knowledge**: upload PDF/DOCX/CSV or an image (PNG/JPG/WEBP), or add a URL, watch status live, delete; test the assistant
+- **Home**: sources ready, leads this week, hot leads, recent activity.
+- **Knowledge**: upload PDF, Word, Excel, PowerPoint, CSV, text (TXT/MD) or an image (PNG/JPG/WEBP), or add a URL, watch status live, delete; test the assistant
   with clickable citations that show the exact source text.
+- **Graph** (optional): topics in the documents and their links; click one to see the text behind it.
 - **Leads**: search, "Hot only" filter (score 60+), CSV export, details panel.
 
+### Leads in the chat
+
+Ask about a price, or something the documents don't cover, and the chat shows a contact form. What is
+sent appears in **Leads** with a score.
+
 ### Chat widget for your website
+
+Switched off for now: chat needs a sign-in, so `widget.js` is not built. The code is kept in
+`frontend/widget`. Before it returns, decide whose documents it may answer from.
 
 ```html
 <script src="https://YOUR-SERVER/widget.js" data-title="Ask us" defer></script>
@@ -60,6 +69,7 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 | `ADMIN_EMAILS` | (empty) | Who may sign in with Google, separated by commas |
 | `SESSION_SECRET` | (random) | Signs console sessions, 32+ characters. If empty, a restart signs everyone out |
 | `BUSINESS_NAME` | our company | Name the assistant speaks for |
+| `STARTER_QUESTIONS` | (empty) | Up to 4 example questions shown as buttons before the first message, separated by `\|` |
 | `RETRIEVAL_MIN_SCORE` | 0.15 | Passages below this match score are ignored |
 | `RETRIEVAL_EXPAND_TOP` / `_BEFORE` / `_AFTER` | 2 / 1 / 3 | For the best matches, also send the model the chunks just before and after them, so a question about a section sees the whole section |
 | `CORS_ORIGINS` | `[]` | Websites allowed to use the widget, e.g. `["https://www.example.com"]` or `https://a.com, https://b.com` |
@@ -77,8 +87,26 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 3. Set `GOOGLE_CLIENT_ID`, `ADMIN_EMAILS` and `SESSION_SECRET`, then restart. The client secret is
    not used.
 
-Approved addresses must be Gmail or Google Workspace accounts. Everyone approved has full access.
-Chat visitors never need to sign in. The admin key keeps working as a backup.
+Approved addresses must be Gmail or Google Workspace accounts. The admin key keeps working as a backup.
+
+**Everyone has their own space.** Each person sees, chats with and deletes only their own documents,
+graph and leads. The **first** address in `ADMIN_EMAILS` and the admin key share the main account, so
+keep that address first. Removing an address ends its access but keeps its documents. Whoever runs the
+server can still read everything in the databases, and all spaces share the daily AI allowance.
+
+### Knowledge graph (optional)
+The **Graph** screen shows the topics in your documents and how they are linked. Click a topic or a
+link to see the text it came from. Chat does not use the graph, and works without it.
+Every link is backed by words from the document, shown highlighted. "Mentioned with" means the text
+names both but does not say how they are related.
+
+1. Create a free instance at [Neo4j Aura](https://console.neo4j.io) and download its credentials.
+2. Set `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` and `NEO4J_DATABASE`, then restart.
+3. Open **Graph** and press **Build graph** next to a document. This uses about one Groq request per
+   8 passages, from the same daily allowance as visitors' questions, so it never runs by itself.
+
+After updating a document, build its graph again. Neo4j deletes free instances after 30 days without
+use; nothing is lost, because the graph can be rebuilt from the documents.
 
 ### Security
 
@@ -86,8 +114,8 @@ Chat visitors never need to sign in. The admin key keeps working as a backup.
   failed sign-ins are rate-limited.
 - Google sessions last 12 hours in a cookie page scripts cannot read. The approved list is checked
   on every request, so removing an email (and restarting) ends its access.
-- Public routes (`POST /api/v1/chat`, `POST /api/v1/leads`) are rate-limited per IP and answer `429`
-  with `Retry-After` when exceeded. `POST /leads` never echoes stored data.
+- Chat and leads need a sign-in too. The server decides whose data a request may use from the sign-in,
+  never from what the browser asks for; other people's sources answer `404`.
 - Request bodies are capped before they are read: 64 KB, or 11 MB for uploads.
 - The API docs (`/docs`) are available locally and switched off when `APP_ENV=production`.
 - Answers come only from your sources; the model's citations are checked against what was retrieved.
@@ -102,6 +130,26 @@ Chat visitors never need to sign in. The admin key keeps working as a backup.
 
 One public page per URL (no crawling, no login, no JavaScript rendering), up to 5 MB and 15 s.
 For PDF or Word links, download the file and upload it instead.
+
+### Office files
+
+- **Excel:** each table row is one searchable passage, cited by sheet and row. The first row with two
+  or more values is read as the column names. Hidden sheets are skipped, but **hidden rows and
+  columns are read**: remove private ones before uploading.
+- **PowerPoint:** cited by slide. Hidden slides and speaker notes are skipped, and text inside
+  pictures is not read.
+- Old `.doc`, `.xls` and `.ppt` files: save them in the new format first.
+
+### Follow-up questions
+
+The chat sends its last 3 questions and answers along with a new one, so "and how much does it cost?"
+works. They stay in the visitor's browser and are not stored. Best in English; in other languages,
+short follow-ups work better than long ones.
+
+### Trying things without touching the live site
+
+Local runs share the live site's documents. To use a separate, empty space, set `MONGO_DB=provena_test`,
+`PINECONE_NAMESPACE=test` and an empty `NEO4J_URI` before starting the server.
 
 ### Updating a document
 
@@ -125,7 +173,7 @@ forwards `/api` and `/health` to the API, so changes show instantly.
 
 ## Deploy (Render)
 
-The `Dockerfile` builds the console and widget, then runs the API on Python 3.14 as a non-root
+The `Dockerfile` builds the console, then runs the API on Python 3.14 as a non-root
 user. `render.yaml` describes the Render service. Your `.env` is never copied into the image.
 
 1. **MongoDB Atlas:** Network Access → add `0.0.0.0/0` (Render's free plan has no fixed IP;
@@ -137,9 +185,6 @@ user. `render.yaml` describes the Render service. Your `.env` is never copied in
    For Google sign-in, also set `GOOGLE_CLIENT_ID` and `ADMIN_EMAILS` there.
 3. Wait for the first deploy (~5 min), then open `https://<service>.onrender.com`. `/health`
    should show `"mongo": "up"`.
-4. **Widget:** add your website to `CORS_ORIGINS` in the Environment tab, e.g.
-   `["https://www.example.com"]`, and embed
-   `<script src="https://<service>.onrender.com/widget.js" defer></script>`.
 
 Every push to `main` redeploys. The Pinecone index is shared with local runs, so sources added
 locally show up in production too (and the reverse); use a different `PINECONE_INDEX` and
@@ -159,9 +204,9 @@ December 2026): about 100 document questions a day, 2 to 3 a minute, across all 
 | --- | --- |
 | `app/api` | HTTP routes only (`/health`, `/api/v1/...`) |
 | `app/services` | Business rules |
-| `app/repositories` | Reads and writes MongoDB and Pinecone |
-| `app/clients` | Connections to MongoDB, Pinecone, Groq |
+| `app/repositories` | Reads and writes MongoDB, Pinecone and Neo4j |
+| `app/clients` | Connections to MongoDB, Pinecone, Neo4j, Groq |
 | `app/core` | Config, errors, admin-key security, logging |
 | `app/schemas` | Pydantic models |
 | `frontend/src` | Admin console: React, TypeScript, Tailwind, shadcn/ui, TanStack Query |
-| `frontend/widget` | Visitor chat widget: plain TypeScript in a Shadow DOM, builds to `widget.js` |
+| `frontend/widget` | Website chat, switched off for now: plain TypeScript in a Shadow DOM |

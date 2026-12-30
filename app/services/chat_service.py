@@ -6,9 +6,12 @@ citation is a chunk that was really retrieved (CHAT-3), with the exact text
 attached for click-to-verify.
 """
 
+import asyncio
 import json
 import logging
 import re
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -16,7 +19,9 @@ from pydantic import ValidationError
 
 from app.core.config import get_settings
 from app.core.errors import ProvenaError, ValidationFailed
-from app.schemas.chat import ChatResponse, Citation, Intent, LLMAnswer, RetrievedChunk
+from app.schemas.chat import (
+    ChatResponse, ChatTurn, Citation, Intent, LLMAnswer, RetrievedChunk,
+)
 
 log = logging.getLogger(__name__)
 
@@ -145,6 +150,85 @@ def heading_matches(question: str, chunks: list[RetrievedChunk]) -> dict[str, st
     return found
 
 
+# ---------- follow-up questions ("and how much does it cost?") ----------
+
+# Search only sees the text it is given, so a question that leans on an
+# earlier one is searched together with it. Decided by simple rules: asking the
+# model to rewrite the question would double the use of its daily allowance.
+MAX_TURNS = 3            # earlier questions that are looked at
+MAX_TURN_QUESTION = 300  # characters of each question and answer that are used
+MAX_TURN_ANSWER = 400
+
+_REFERS = re.compile(
+    r"^(and|also|but|then|or|what about|how about|what else|anything else|tell me more|"
+    r"explain more|more( details?| about|$)|go on|continue|yes|no)\b"
+    r"|\b(it|its|they|them|their|theirs|he|she|him|his|her|this|that|these|those|ones?|same)\b",
+    re.IGNORECASE)
+_NOT_REFERRING = re.compile(r"\bis it (possible|okay|ok|true|necessary)\b", re.IGNORECASE)
+# Complete although short: "What is RAG?", but not "What is the price?"
+_DEFINITION = re.compile(r"^(what|who)('s| is| are) (?!the\b|included\b)", re.IGNORECASE)
+SHORT_WORDS = 4
+
+
+def _refers_back(text: str) -> bool:
+    """Does it point at something said before ("it", "what about...")?"""
+    return bool(_REFERS.search(_NOT_REFERRING.sub(" ", text.replace("’", "'").strip())))
+
+
+def _leans_back(text: str) -> bool:
+    """Refers back, or is too short to be sure: "Price?", "¿Y cuánto cuesta?"."""
+    return _refers_back(text) or (
+        len(text.split()) <= SHORT_WORDS and not _DEFINITION.match(text.replace("’", "'").strip()))
+
+
+@dataclass(frozen=True)
+class Lookup:
+    """What to search for."""
+
+    queries: tuple[str, ...]  # searched together; the best matches of all are used
+    asked: str                # the text whose "week 15" counts
+    in_context: str | None = None  # to try when nothing is found; None: already searched
+
+
+def plan_lookup(message: str, history: Sequence[ChatTurn] = ()) -> Lookup:
+    earlier = [t.question[:MAX_TURN_QUESTION] for t in history if not smalltalk_reply(t.question)]
+    if not earlier:
+        return Lookup((message,), message)
+    # Back to the question that started the topic: it may be a few turns ago.
+    topic: list[str] = []
+    for question in reversed(earlier[-MAX_TURNS:]):
+        topic.insert(0, question)
+        if not _leans_back(question):
+            break
+
+    asked = message
+    if _NUMBERED.search(message.lower()):
+        # "What about week 16?" replaces the earlier "week 15".
+        topic = [_NUMBERED.sub(" ", question) for question in topic]
+    elif _refers_back(message):
+        for question in reversed(topic):
+            if _NUMBERED.search(question.lower()):
+                asked = question
+                break
+            if not _refers_back(question):
+                break
+    in_context = " ".join(" ".join([*topic, message]).split())
+    if _leans_back(message):
+        # Also on its own, in case it was a new topic after all.
+        return Lookup((in_context, message), asked)
+    return Lookup((message,), message, in_context)
+
+
+def _conversation(history: Sequence[ChatTurn]) -> str:
+    turns = [t for t in history if not smalltalk_reply(t.question)][-MAX_TURNS:]
+    if not turns:
+        return ""
+    lines = "\n".join(f"Visitor: {t.question[:MAX_TURN_QUESTION]}\n"
+                      f"Assistant: {' '.join(t.answer.split())[:MAX_TURN_ANSWER]}" for t in turns)
+    return ("Earlier in this conversation (only to understand what the question refers to; "
+            f"it is not a source):\n{lines}\n\n")
+
+
 class JsonLLM(Protocol):
     async def complete_json(self, messages: list[dict[str, str]]) -> str: ...
 
@@ -155,8 +239,8 @@ def detect_intent(message: str) -> Intent:
 
 def _source_label(chunk: RetrievedChunk) -> str:
     m = chunk.metadata
-    return Citation(doc_name=m.doc_name, page=m.page, line_start=m.line_start,
-                    line_end=m.line_end, url=m.url).label
+    return Citation(doc_name=m.doc_name, source_type=m.source_type, page=m.page, sheet=m.sheet,
+                    line_start=m.line_start, line_end=m.line_end, url=m.url).label
 
 
 def _same_topic(a: str, b: str) -> bool:
@@ -167,33 +251,36 @@ def _same_topic(a: str, b: str) -> bool:
 def _differs_note(others: list[tuple[RetrievedChunk, str]]) -> str:
     """Added by us, not the model: a small model given both versions blends them."""
     places = "; ".join(
-        f"“{line[:200]}”" + (f" (page {c.metadata.page})" if c.metadata.page is not None else "")
+        f"“{line[:200]}”" + (f" ({c.metadata.page_name})" if c.metadata.page_name else "")
         for c, line in others)
     return f"\n\n**Note:** the documents also list this differently: {places}."
 
 
-def build_messages(question: str, chunks: list[RetrievedChunk],
-                   business_name: str) -> list[dict[str, str]]:
+def build_messages(question: str, chunks: list[RetrievedChunk], business_name: str,
+                   history: Sequence[ChatTurn] = (),
+                   asked: str | None = None) -> list[dict[str, str]]:
+    """`asked`: the question that names the number ("week 15"), when an earlier one does."""
+    asked = asked or question
     system = PROMPT_PATH.read_text(encoding="utf-8").format(business_name=business_name)
-    lines = heading_matches(question, chunks)
+    lines = heading_matches(asked, chunks)
     sources = "\n\n".join(
         f"[S{n}] ({_source_label(c)})\n{c.text}"
         for n, c in enumerate(chunks, start=1)
     )
-    user = f"Sources:\n\n{sources}\n\nVisitor question: {question}"
+    user = f"Sources:\n\n{sources}\n\n{_conversation(history)}Visitor question: {question}"
     places = [f'[S{n}] "{lines[c.id][:200]}"' for n, c in enumerate(chunks, start=1) if c.id in lines]
     if places:
-        asked = " ".join(_NUMBERED.search(question.lower()).groups())
-        user += (f"\n\nThe section for {asked} starts at " + ", ".join(places)
-                 + f" and goes on in the sources after it. All of it applies to {asked}, even when "
+        part = " ".join(_NUMBERED.search(asked.lower()).groups())
+        user += (f"\n\nThe section for {part} starts at " + ", ".join(places)
+                 + f" and goes on in the sources after it. All of it applies to {part}, even when "
                    "the heading names several numbers, so the answer is found.")
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
 def _to_citation(chunk: RetrievedChunk) -> Citation:
     m = chunk.metadata
-    return Citation(doc_name=m.doc_name, page=m.page, line_start=m.line_start,
-                    line_end=m.line_end, url=m.url, snippet=chunk.text)
+    return Citation(doc_name=m.doc_name, source_type=m.source_type, page=m.page, sheet=m.sheet,
+                    line_start=m.line_start, line_end=m.line_end, url=m.url, snippet=chunk.text)
 
 
 # The ids are for us; visitors see citations, not "[S1]" or "【S1, S2】".
@@ -208,7 +295,7 @@ def _name_ids(answer: str, chunks: list[RetrievedChunk]) -> str:
         if not 1 <= n <= len(chunks) or any(re.search(rf"\b{match.group(0)}\b", c.text) for c in chunks):
             return match.group(0)
         m = chunks[n - 1].metadata
-        return f"page {m.page}" if m.page is not None else m.doc_name
+        return m.page_name or m.doc_name
     return re.sub(r"\bS(\d+)\b", name, answer)
 
 
@@ -265,9 +352,14 @@ def parse_answer(raw: str, chunks: list[RetrievedChunk]) -> ChatResponse:
     return ChatResponse(answer=answer, citations=citations, found=True)
 
 
+class OwnedSources(Protocol):
+    async def ids(self, owner: str | None) -> list[str]: ...
+
+
 class ChatService:
-    def __init__(self, vectors: VectorSearch, llm: JsonLLM) -> None:
+    def __init__(self, vectors: VectorSearch, llm: JsonLLM, sources: OwnedSources | None = None) -> None:
         self.vectors = vectors
+        self.sources = sources  # needed by answer_for
         self.llm = llm
         s = get_settings()
         self.top_k = s.retrieval_top_k
@@ -278,13 +370,27 @@ class ChatService:
         self.max_attempts = 1 + s.max_retries
         self.business_name = s.business_name
 
-    async def answer(self, message: str, source_ids: list[str] | None = None) -> ChatResponse:
+    async def answer_for(self, owner: str | None, message: str,
+                         source_ids: list[str] | None = None,
+                         history: Sequence[ChatTurn] = ()) -> ChatResponse:
+        """Answer from this person's own documents only."""
+        own = await self.sources.ids(owner)
+        if source_ids is not None:
+            own = [i for i in own if i in set(source_ids)]
+        return await self.answer(message, own, history)
+
+    async def answer(self, message: str, source_ids: list[str] | None = None,
+                     history: Sequence[ChatTurn] = ()) -> ChatResponse:
         reply = smalltalk_reply(message)
         if reply:
             log.info("chat intent=smalltalk")
             return ChatResponse(answer=reply, found=False, intent="smalltalk")
         intent = detect_intent(message)
-        hits, relevant, others = await self._search(message, source_ids)
+        lookup = plan_lookup(message, history)
+        hits, relevant, others = await self._search(lookup, source_ids)
+        if not relevant and lookup.in_context:
+            lookup = Lookup((lookup.in_context,), message)
+            hits, relevant, others = await self._search(lookup, source_ids)
         top = max((h.score for h in hits), default=0.0)
         if not relevant:
             # Nothing related in the sources: no LLM call (CHAT-5).
@@ -295,7 +401,7 @@ class ChatService:
         relevant = await self._with_neighbours(relevant, whole_section=bool(others))
         contradicting = {c.id for c, _ in others}
         relevant = [c for c in relevant if c.id not in contradicting]
-        messages = build_messages(message, relevant, self.business_name)
+        messages = build_messages(message, relevant, self.business_name, history, lookup.asked)
         for attempt in range(1, self.max_attempts + 1):
             raw = await self.llm.complete_json(messages)
             try:
@@ -315,14 +421,14 @@ class ChatService:
             return response
         raise ValidationFailed(attempts=self.max_attempts)
 
-    async def retrieve(self, message: str) -> list[RetrievedChunk]:
+    async def retrieve(self, message: str, history: Sequence[ChatTurn] = ()) -> list[RetrievedChunk]:
         """The passages the model would see (used by scripts/check_answers.py)."""
-        _, relevant, others = await self._search(message)
+        _, relevant, others = await self._search(plan_lookup(message, history))
         found = await self._with_neighbours(relevant, whole_section=bool(others))
         return found + [c for c, _ in others]
 
     async def _search(
-        self, message: str, source_ids: list[str] | None = None,
+        self, lookup: Lookup, source_ids: list[str] | None = None,
     ) -> tuple[list[RetrievedChunk], list[RetrievedChunk], list[tuple[RetrievedChunk, str]]]:
         """(everything found, the relevant part, places that contradict it)
 
@@ -331,14 +437,23 @@ class ChatService:
         Design", an overview "16 Requirements"), only the first place counts
         as relevant and the others are returned with their line.
         """
-        numbered = _NUMBERED.search(message.lower())
+        asked = lookup.asked
+        numbered = _NUMBERED.search(asked.lower())
         top_k = max(self.top_k, WIDE_TOP_K) if numbered else self.top_k
-        hits = await self.vectors.search(message, top_k=top_k, source_ids=source_ids)
-        lines = heading_matches(message, hits) if numbered else {}
+        found = await asyncio.gather(*(
+            self.vectors.search(q, top_k=top_k, source_ids=source_ids) for q in lookup.queries))
+        hits = found[0]
+        if len(found) > 1:
+            best_of: dict[str, RetrievedChunk] = {}
+            for h in (h for part in found for h in part):
+                if h.id not in best_of or h.score > best_of[h.id].score:
+                    best_of[h.id] = h
+            hits = sorted(best_of.values(), key=lambda h: h.score, reverse=True)
+        lines = heading_matches(asked, hits) if numbered else {}
         by_id = {h.id: h for h in hits}
         named = [by_id[i] for i in lines]
         # Two numbers in one question ("weeks 3 and 9") are two topics, not a conflict.
-        if named and len(set(_NUMBERED.findall(message.lower()))) == 1:
+        if named and len(set(_NUMBERED.findall(asked.lower()))) == 1:
             first = lines[named[0].id]
             others = [(h, lines[h.id]) for h in named
                       if h.metadata.source_id == named[0].metadata.source_id

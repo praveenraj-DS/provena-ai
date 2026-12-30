@@ -1,14 +1,20 @@
-"""Public chat: visitors ask, the bot answers from the business's sources."""
+"""Chat inside the console: answers come from the signed-in person's own documents."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
-from app.api.deps import Chat
-from app.core.rate_limit import limit_public
-from app.schemas.chat import ChatRequest, ChatResponse
+from app.api.deps import AdminKey, Chat, Owner
+from app.core.config import get_settings
+from app.schemas.chat import ChatRequest, ChatResponse, StarterQuestions
 
-router = APIRouter(tags=["chat"])
+router = APIRouter(tags=["chat"], dependencies=[AdminKey])
 
 
-@router.post("/chat", dependencies=[Depends(limit_public)])
-async def chat(body: ChatRequest, service: Chat) -> ChatResponse:
-    return await service.answer(body.message, body.source_ids)
+@router.post("/chat")
+async def chat(body: ChatRequest, owner: Owner, service: Chat) -> ChatResponse:
+    return await service.answer_for(owner, body.message, body.source_ids, body.history)
+
+
+@router.get("/chat/starters")
+async def starters() -> StarterQuestions:
+    """Example questions to show before the first one."""
+    return StarterQuestions(questions=get_settings().starter_questions)

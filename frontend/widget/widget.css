@@ -56,6 +56,14 @@ header span { font-size: 12px; opacity: .75; }
 .answer strong { font-weight: 600; }
 .msg.error p { background: #fef2f2; color: #b91c1c; }
 
+.starters { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.starters:empty { display: none; }
+.starter {
+  max-width: 100%; text-align: left; padding: 7px 12px; border-radius: 14px;
+  border: 1px solid var(--pv-border); background: #fff; color: #171717;
+}
+.starter:hover { border-color: var(--pv-accent); }
+
 .typing { display: flex; gap: 4px; padding: 12px; background: #fff; border: 1px solid var(--pv-border); border-radius: 14px; width: fit-content; }
 .typing span { width: 6px; height: 6px; border-radius: 50%; background: #a3a3a3; animation: pv-blink 1s infinite; }
 .typing span:nth-child(2) { animation-delay: .15s; }

@@ -40,47 +40,49 @@ def notice_for(lines: list[Line], source_type: str) -> str | None:
     """A note for the owner when the text may be incomplete or imperfect."""
     if any(line.ocr for line in lines):
         return OCR_NOTICE
-    if source_type == "pdf" and sum(len(line.text) for line in lines) < LOW_TEXT_CHARS:
+    if source_type in ("pdf", "pptx") and sum(len(line.text) for line in lines) < LOW_TEXT_CHARS:
         return LOW_TEXT_NOTICE
     return None
 
 
 class IngestionService:
-    def __init__(self, sources: SourceRepository, vectors: VectorStore) -> None:
+    def __init__(self, sources: SourceRepository, vectors: VectorStore, graph=None) -> None:
         self.sources = sources
         self.vectors = vectors
+        self.graph = graph  # GraphRepository, or None when Neo4j is not set up
 
     # ---------- step 1: create ----------
 
-    async def create_file_source(self, filename: str, data: bytes) -> Source:
+    async def create_file_source(self, owner: str | None, filename: str, data: bytes) -> Source:
         source_type = file_type(filename)
         if not data:
             raise IngestionError("The file is empty.", doc_name=filename)
         if len(data) > MAX_FILE_BYTES:
             raise IngestionError("The file is larger than 10 MB.", doc_name=filename)
-        await self._remove_failed(filename)
-        source = Source(id=uuid.uuid4().hex, doc_name=filename, source_type=source_type)
+        await self._remove_failed(owner, filename)
+        source = Source(id=uuid.uuid4().hex, owner=owner, doc_name=filename, source_type=source_type)
         await self.sources.insert(source)
         return source
 
-    async def create_url_source(self, url: str) -> Source:
-        await self._remove_failed(url)
-        source = Source(id=uuid.uuid4().hex, doc_name=url, source_type="web", url=url)
+    async def create_url_source(self, owner: str | None, url: str) -> Source:
+        await self._remove_failed(owner, url)
+        source = Source(id=uuid.uuid4().hex, owner=owner, doc_name=url, source_type="web",
+                        url=url)
         await self.sources.insert(source)
         return source
 
-    async def _remove_failed(self, doc_name: str) -> None:
+    async def _remove_failed(self, owner: str | None, doc_name: str) -> None:
         """Trying again clears earlier failed attempts from the list."""
-        for old in await self.sources.find_by_name(doc_name):
+        for old in await self.sources.find_by_name(owner, doc_name):
             if old.status == "failed":
-                await self.delete(old.id)
+                await self.delete(owner, old.id)
 
     async def _remove_older(self, source: Source) -> None:
         """The new copy is stored: remove the older ones with the same name."""
-        for old in await self.sources.find_by_name(source.doc_name):
+        for old in await self.sources.find_by_name(source.owner, source.doc_name):
             if old.id != source.id and old.created_at <= source.created_at:
                 try:
-                    await self.delete(old.id)
+                    await self.delete(source.owner, old.id)
                 except Exception:  # the new copy is fine; the old can be deleted by hand
                     log.warning("could not remove older copy source=%s", old.id)
 
@@ -146,16 +148,23 @@ class IngestionService:
 
     # ---------- read / delete ----------
 
-    async def get(self, source_id: str) -> Source:
+    async def get(self, owner: str | None, source_id: str) -> Source:
         source = await self.sources.get(source_id)
-        if source is None:
+        # Someone else's source looks exactly like one that does not exist.
+        if source is None or source.owner != owner:
             raise NotFound("Source not found.", source_id=source_id)
         return source
 
-    async def list(self) -> list[Source]:
-        return await self.sources.list()
+    async def list(self, owner: str | None) -> list[Source]:
+        return await self.sources.list(owner)
 
-    async def delete(self, source_id: str) -> None:
-        await self.get(source_id)  # 404 if missing
+    async def delete(self, owner: str | None, source_id: str) -> None:
+        await self.get(owner, source_id)  # 404 if missing or not theirs
         await self.vectors.delete_source(source_id)
         await self.sources.delete(source_id)
+        if self.graph is not None:
+            try:
+                await self.graph.delete_source(source_id)
+            except ProvenaError:
+                # Hidden from the console already, and cleared by the next build.
+                log.warning("could not remove the graph of source=%s", source_id)

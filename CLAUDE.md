@@ -1,6 +1,7 @@
 # Working on Provena AI
 
-RAG chatbot for one business: answers with citations, captures leads. No multi-tenancy.
+RAG chatbot: answers with citations, captures leads. Each signed-in person has their own private
+documents, chat, graph and leads: every new query must filter by `owner` (see `Owner` in app/api/deps.py).
 Setup, settings and folder layout are in README.md.
 
 ## How to work
@@ -21,7 +22,7 @@ Setup, settings and folder layout are in README.md.
 
 ## Checks
 - Tests: `python -m pytest -q` (no network needed)
-- Console and widget: `npm run build` in `frontend/`
+- Console: `npm run build` in `frontend/`
 - After changing search, chunking or the prompt: `python -m scripts.check_answers --search`
   (free, seconds), then only the affected question ids. The full list uses about 20 of the
   day's 100 Groq requests: run it once, at the end. `evals/questions.json` is local only; the format is described in the script.

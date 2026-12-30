@@ -5,13 +5,14 @@ import { toast } from 'sonner'
 import { forgetGoogleAccount, GoogleButton } from '@/components/GoogleButton'
 import { Shell, type Screen } from '@/components/Shell'
 import { adminKey, api, ApiError, UNAUTHORIZED_EVENT, type SessionUser } from '@/lib/api'
+import { GraphScreen } from '@/screens/Graph'
 import { HomeScreen } from '@/screens/Home'
 import { KnowledgeScreen } from '@/screens/Knowledge'
 import { LeadsScreen } from '@/screens/Leads'
 import { Login, type LoginState } from '@/screens/Login'
 import { AdminKeyForm, SignIn, signInWithKey } from '@/screens/SignIn'
 
-const SCREENS: Screen[] = ['home', 'knowledge', 'leads']
+const SCREENS: Screen[] = ['home', 'knowledge', 'graph', 'leads']
 
 function screenFromHash(): Screen {
   const name = window.location.hash.replace(/^#\/?/, '') as Screen
@@ -122,6 +123,7 @@ export default function App() {
     <Shell screen={screen} user={signedIn === 'key' ? undefined : signedIn} onSignOut={signOut}>
       {screen === 'home' && <HomeScreen />}
       {screen === 'knowledge' && <KnowledgeScreen />}
+      {screen === 'graph' && <GraphScreen />}
       {screen === 'leads' && <LeadsScreen />}
     </Shell>
   )

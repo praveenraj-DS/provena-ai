@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, FileText, Globe, Loader2, MessageCircle, RotateCcw, SendHorizontal, ShoppingCart, X } from 'lucide-react'
+import { Bot, ChevronDown, FileText, Globe, Loader2, MessageCircle, RotateCcw, SendHorizontal, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 
@@ -12,28 +12,45 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { useSources } from '@/hooks/queries'
-import { api, type ChatResponse, type Citation, type Source } from '@/lib/api'
+import { useSendLead, useSources, useStarters } from '@/hooks/queries'
+import { api, type ChatResponse, type ChatTurn, type Citation, type Source } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 type Message =
   | { role: 'user'; text: string; scope: string }
   | { role: 'bot'; reply: ChatResponse }
+  | { role: 'note'; text: string }
   | { role: 'error'; text: string }
+
+/** The last answered questions, so a follow-up ("how much is it?") is understood. */
+function recentTurns(messages: Message[]): ChatTurn[] {
+  const turns: ChatTurn[] = []
+  messages.forEach((m, i) => {
+    const asked = messages[i - 1]
+    if (m.role === 'bot' && m.reply.intent !== 'smalltalk' && asked?.role === 'user')
+      turns.push({ question: asked.text, answer: m.reply.answer.slice(0, 1000) })
+  })
+  return turns.slice(-3)
+}
 
 /**
  * Floating chat on every console screen. The owner picks which sources to ask
- * about (multi-select) and tries the assistant exactly as visitors get it.
+ * about (multi-select). A question about prices, or one the sources cannot answer,
+ * brings up the contact form: this is where leads come from.
  */
 export function ChatBubble() {
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
+  // Sent or "Not now": asked once per conversation is enough.
+  const [leadDone, setLeadDone] = useState(false)
   // null = every ready source, including ones added later.
   const [selected, setSelected] = useState<string[] | null>(null)
   const end = useRef<HTMLDivElement>(null)
+  const lastAsked = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
 
   const ready = (useSources().data ?? []).filter((s) => s.status === 'ready')
@@ -42,10 +59,18 @@ export function ChatBubble() {
   const chosen = picked ?? ready.map((s) => s.id)
   const noSources = ready.length === 0
   const noneSelected = !noSources && chosen.length === 0
+  const last = messages.at(-1)
+  const offerLead =
+    !leadDone && !busy && last?.role === 'bot' && last.reply.intent !== 'smalltalk' &&
+    (last.reply.intent === 'buying' || !last.reply.found)
+  const lastQuestion = messages.findLast((m) => m.role === 'user')?.text ?? ''
+  const starters = useStarters().data?.questions ?? []
 
   useEffect(() => {
-    end.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }, [messages, busy, open])
+    // The contact form is tall: start at the question, so the answer stays in view.
+    if (offerLead) lastAsked.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    else end.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [messages, busy, open, offerLead])
 
   useEffect(() => {
     if (!open) return
@@ -71,7 +96,7 @@ export function ChatBubble() {
     setBusy(true)
     try {
       const all = picked === null || picked.length === ready.length
-      const reply = await api.chat(question, all ? undefined : picked)
+      const reply = await api.chat(question, recentTurns(messages), all ? undefined : picked)
       setMessages((m) => [...m, { role: 'bot', reply }])
     } catch (err) {
       const text = err instanceof Error ? err.message : 'Something went wrong.'
@@ -110,7 +135,10 @@ export function ChatBubble() {
             </div>
             {messages.length > 0 && !busy && (
               <button
-                onClick={() => setMessages([])}
+                onClick={() => {
+                  setMessages([])
+                  setLeadDone(false)
+                }}
                 aria-label="Clear chat"
                 className="rounded-md p-1.5 text-white/70 hover:bg-white/10 hover:text-white"
               >
@@ -147,13 +175,47 @@ export function ChatBubble() {
                 to start chatting.
               </EmptyHint>
             ) : messages.length === 0 ? (
-              <EmptyHint>
-                Pick the sources above, then ask anything they cover. Click a citation to see the exact text.
-              </EmptyHint>
+              <>
+                <EmptyHint>
+                  Pick the sources above, then ask anything they cover. Click a citation to see the exact text.
+                </EmptyHint>
+                <div className="flex flex-col items-start gap-2">
+                  {starters.map((q) => (
+                    <button
+                      key={q}
+                      onClick={() => ask(q)}
+                      disabled={noneSelected}
+                      className="rounded-2xl border bg-white px-3 py-1.5 text-left text-sm hover:border-neutral-400 disabled:opacity-60"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              </>
             ) : null}
             {messages.map((m, i) => (
-              <MessageView key={i} message={m} />
+              <div key={i} ref={m.role === 'user' ? lastAsked : undefined}>
+                <MessageView message={m} />
+              </div>
             ))}
+            {offerLead && last?.role === 'bot' && (
+              <LeadForm
+                title={
+                  last.reply.intent === 'buying'
+                    ? 'Want a quote or a call back? Leave your details.'
+                    : 'We can answer this personally. Leave your details.'
+                }
+                question={lastQuestion}
+                onSent={(name) => {
+                  setLeadDone(true)
+                  setMessages((m) => [
+                    ...m,
+                    { role: 'note', text: `Thanks, ${name.split(' ')[0]}! Your details are saved in Leads.` },
+                  ])
+                }}
+                onDismiss={() => setLeadDone(true)}
+              />
+            )}
             {busy && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="size-4 animate-spin" /> Searching your sources…
@@ -272,6 +334,54 @@ function SourcePicker({
   )
 }
 
+function LeadForm({
+  title,
+  question,
+  onSent,
+  onDismiss,
+}: {
+  title: string
+  question: string
+  onSent: (name: string) => void
+  onDismiss: () => void
+}) {
+  const send = useSendLead()
+
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const data = new FormData(e.currentTarget)
+    const value = (key: string) => String(data.get(key) ?? '').trim()
+    const name = value('name')
+    send.mutate(
+      { name, email: value('email'), phone: value('phone'), interest: value('interest'), message: question },
+      { onSuccess: () => onSent(name) },
+    )
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-2 rounded-xl border bg-white p-3">
+      <p className="text-sm font-medium">{title}</p>
+      <Input name="name" placeholder="Name" aria-label="Name" required maxLength={100} />
+      <Input name="email" type="email" placeholder="Email" aria-label="Email" required />
+      <Input name="phone" type="tel" placeholder="Phone (optional)" aria-label="Phone (optional)" />
+      <Input
+        name="interest"
+        placeholder="Interested in (optional)"
+        aria-label="Interested in (optional)"
+      />
+      {send.error && <p className="text-xs text-destructive">{send.error.message}</p>}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={send.isPending}>
+          {send.isPending && <Loader2 className="animate-spin" />} Send my details
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
+          Not now
+        </Button>
+      </div>
+    </form>
+  )
+}
+
 function EmptyHint({ children }: { children: React.ReactNode }) {
   return <p className="px-4 pt-8 text-center text-sm text-muted-foreground">{children}</p>
 }
@@ -290,6 +400,16 @@ function MessageView({ message: m }: { message: Message }) {
   if (m.role === 'error') {
     return <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{m.text}</p>
   }
+  if (m.role === 'note') {
+    return (
+      <p className="max-w-[92%] rounded-2xl rounded-bl-sm border bg-white px-3.5 py-2.5 text-sm">
+        {m.text}{' '}
+        <a href="#/leads" className="font-medium underline">
+          See leads
+        </a>
+      </p>
+    )
+  }
   const { reply } = m
   const smalltalk = reply.intent === 'smalltalk'
   return (
@@ -303,13 +423,6 @@ function MessageView({ message: m }: { message: Message }) {
         <Answer text={reply.answer} />
       </div>
       {reply.citations.length > 0 && <Citations citations={reply.citations} />}
-      {!smalltalk && (reply.intent === 'buying' || !reply.found) && (
-        <p className="flex items-center gap-1.5 text-xs text-amber-700">
-          <ShoppingCart className="size-3.5" />
-          {reply.intent === 'buying' ? 'Buying intent detected.' : 'Not in the selected sources.'} Visitors see
-          the contact form here.
-        </p>
-      )}
     </div>
   )
 }

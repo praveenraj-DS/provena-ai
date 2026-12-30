@@ -1,4 +1,8 @@
-"""Source records in MongoDB (collection: sources). The only code that touches it."""
+"""Source records in MongoDB (collection: sources). The only code that touches it.
+
+`owner` is an email, or None for the main account. {"owner": None} also matches
+records without the field, saved before each person had their own.
+"""
 
 from datetime import datetime, timezone
 
@@ -31,11 +35,19 @@ class SourceRepository:
         doc = await self._col.find_one({"_id": source_id})
         return _from_doc(doc) if doc else None
 
-    async def find_by_name(self, doc_name: str) -> list[Source]:
-        return [_from_doc(d) async for d in self._col.find({"doc_name": doc_name})]
+    async def find_by_name(self, owner: str | None, doc_name: str) -> list[Source]:
+        cursor = self._col.find({"owner": owner, "doc_name": doc_name})
+        return [_from_doc(d) async for d in cursor]
 
-    async def list(self) -> list[Source]:
-        cursor = self._col.find().sort("created_at", DESCENDING)
+    async def ids(self, owner: str | None) -> list[str]:
+        return [d["_id"] async for d in self._col.find({"owner": owner}, {"_id": 1})]
+
+    async def everyones_ids(self) -> list[str]:
+        """For clean-up only: never show these to anyone."""
+        return [d["_id"] async for d in self._col.find({}, {"_id": 1})]
+
+    async def list(self, owner: str | None) -> list[Source]:
+        cursor = self._col.find({"owner": owner}).sort("created_at", DESCENDING)
         return [_from_doc(d) async for d in cursor]
 
     async def set_status(
