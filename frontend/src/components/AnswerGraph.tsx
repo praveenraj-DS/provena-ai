@@ -69,7 +69,9 @@ export function AnswerGraph({ reply, question, onClose }: { reply: ChatResponse;
           ) : (
             <div className="max-h-36 shrink-0 space-y-3 overflow-y-auto border-t p-4">
               <p className="text-xs text-muted-foreground">
-                Dark circles are named in the answer. Click a circle or a relationship to see the text behind it.
+                {/* Without both kinds, all circles look the same. */}
+                {nodes.some((n) => n.named) && nodes.some((n) => !n.named) && 'Dark circles are named in the answer. '}
+                Click a circle or a relationship to see the text behind it.
               </p>
               <ul className="flex flex-wrap gap-1.5">
                 {nodes.map((n) => (
