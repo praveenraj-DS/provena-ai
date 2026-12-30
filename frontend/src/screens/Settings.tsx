@@ -17,6 +17,18 @@ const TONES: { id: AssistantSettings['tone']; label: string; example: string }[]
   { id: 'formal', label: 'Formal', example: '“The meeting begins at 10:00 am.”' },
   { id: 'brief', label: 'Short', example: '“10 am.”' },
 ]
+const GREETINGS = [
+  'Hello! How can I help you today?',
+  'Welcome! Ask me anything about these documents.',
+  'Hi there! What would you like to know?',
+  'Good to see you! Type a question to get started.',
+]
+const FALLBACKS = [
+  "Sorry, I couldn't find that in the documents. Could you ask it in another way?",
+  "I don't have that information yet. Please leave your details and we'll get back to you.",
+  "That isn't covered in my documents. Try asking about another topic.",
+  "I'm not sure about that one, and I don't want to guess. Please check with the team.",
+]
 const STARTERS = 4
 const MAX_INSTRUCTIONS = 1000
 
@@ -91,7 +103,7 @@ function SettingsForm({ saved }: { saved: AssistantSettings }) {
           <Field
             id="greeting"
             label="Greeting message"
-            hint="Shown when a new chat opens, and the reply when someone says hello. Leave empty for the usual one."
+            hint="Shown when a new chat opens, and the reply when someone says hello. Pick one or write your own; leave empty for the usual one."
           >
             <Textarea
               id="greeting"
@@ -100,12 +112,18 @@ function SettingsForm({ saved }: { saved: AssistantSettings }) {
               placeholder="Hello! Ask me anything about these documents."
               maxLength={200}
             />
+            <Suggestions
+              label="Suggested greetings"
+              options={GREETINGS}
+              value={form.greeting}
+              onPick={(greeting) => setForm({ ...form, greeting })}
+            />
           </Field>
 
           <Field
             id="fallback"
             label="Fallback message"
-            hint="The reply when your documents don't have the answer. Leave empty for the usual one."
+            hint="The reply when your documents don't have the answer. Pick one or write your own; leave empty for the usual one."
           >
             <Textarea
               id="fallback"
@@ -113,6 +131,12 @@ function SettingsForm({ saved }: { saved: AssistantSettings }) {
               onChange={(e) => setForm({ ...form, fallback: e.target.value })}
               placeholder="Sorry, I don't have that information. Please try asking in another way."
               maxLength={400}
+            />
+            <Suggestions
+              label="Suggested fallback messages"
+              options={FALLBACKS}
+              value={form.fallback}
+              onPick={(fallback) => setForm({ ...form, fallback })}
             />
           </Field>
 
@@ -165,6 +189,41 @@ function SettingsForm({ saved }: { saved: AssistantSettings }) {
         </form>
       </CardContent>
     </Card>
+  )
+}
+
+/** Ready-made messages: a click puts one in the box above, where it can be changed. */
+function Suggestions({
+  label,
+  options,
+  value,
+  onPick,
+}: {
+  label: string
+  options: string[]
+  value: string
+  onPick: (text: string) => void
+}) {
+  return (
+    <div role="group" aria-label={label} className="grid gap-2 sm:grid-cols-2">
+      {options.map((text) => {
+        const picked = value.trim() === text
+        return (
+          <button
+            key={text}
+            type="button"
+            aria-pressed={picked}
+            onClick={() => onPick(text)}
+            className={cn(
+              'rounded-lg border px-3 py-2 text-left text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+              picked ? 'border-neutral-900 bg-neutral-50' : 'text-neutral-600 hover:border-neutral-400 hover:text-neutral-900',
+            )}
+          >
+            {text}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
