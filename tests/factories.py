@@ -261,6 +261,20 @@ class FakeQuickRepo:
         return self.items.pop((owner, answer_id), None) is not None
 
 
+class FakeUsage:
+    def __init__(self, used: int = 0) -> None:
+        self.spent = used
+
+    async def used(self) -> int:
+        return self.spent
+
+    async def take(self, amount: int, limit: int) -> bool:
+        if self.spent + amount > limit:
+            return False
+        self.spent += amount
+        return True
+
+
 class FakeVectorStore:
     def __init__(self, fail_upsert: bool = False) -> None:
         self.chunks: dict[str, Chunk] = {}

@@ -209,7 +209,7 @@ function AnswerForm({
           id="question"
           name="question"
           defaultValue={question}
-          placeholder="Do you deliver on Sundays?"
+          placeholder="What are the office hours?"
           required
           minLength={3}
           maxLength={300}
@@ -223,7 +223,7 @@ function AnswerForm({
           id="answer"
           name="answer"
           defaultValue={answer}
-          placeholder="Yes, between 9 am and 1 pm."
+          placeholder="Monday to Friday, 9 am to 5 pm."
           required
           maxLength={2000}
           autoFocus={Boolean(question)}

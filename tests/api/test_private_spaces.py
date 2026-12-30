@@ -167,7 +167,7 @@ def test_quick_answers_and_missing_questions_are_private(world):
 
 def test_each_person_has_their_own_settings(world):
     ana, ben = world(ANA), world(BEN)
-    body = {"business_name": "Ana's Bakery", "tone": "formal", "starter_questions": ["Open today?"],
+    body = {"business_name": "Ana's Bakery", "tone": "formal", "greeting": "Hi there!", "fallback": "", "starter_questions": ["Open today?"],
             "instructions": "Mention the cake of the week."}
     assert ana.put("/api/v1/settings", json=body).json() == body
     assert ana.get("/api/v1/settings").json() == body

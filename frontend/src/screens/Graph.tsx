@@ -4,11 +4,11 @@ import { lazy, Suspense, useState } from 'react'
 import { PageHeader } from '@/components/Shell'
 import { TopicPanel } from '@/components/TopicPanel'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBuildGraph, useGraph, useGraphSources } from '@/hooks/queries'
-import type { Graph, SourceGraph } from '@/lib/api'
+import type { Graph, GraphOverview, SourceGraph } from '@/lib/api'
 import { shortDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -37,7 +37,7 @@ export function GraphScreen() {
         <Empty>No documents yet. Add one under Knowledge first.</Empty>
       ) : (
         <div className="space-y-4">
-          <BuildCard sources={sources} />
+          <BuildCard overview={overview.data} />
           {anyBuilt && (
             <Explorer
               // A new choice or a rebuilt graph starts with nothing selected.
@@ -61,11 +61,18 @@ function Empty({ children }: { children: React.ReactNode }) {
   )
 }
 
-function BuildCard({ sources }: { sources: SourceGraph[] }) {
+function BuildCard({ overview }: { overview: GraphOverview }) {
+  const { sources, auto_limit: limit, auto_left: left } = overview
   return (
     <Card>
       <CardHeader>
         <CardTitle>Documents</CardTitle>
+        {limit > 0 && (
+          <CardDescription>
+            New documents get a graph by themselves, up to {limit} AI requests a day so the chat keeps working.{' '}
+            {left > 0 ? `${left} left today.` : "Today's are used: build the others here, or wait until tomorrow for new ones."}
+          </CardDescription>
+        )}
       </CardHeader>
       <CardContent className="max-h-96 divide-y overflow-y-auto">
         {sources.map((s) => (
@@ -88,15 +95,17 @@ function BuildRow({ source: s }: { source: SourceGraph }) {
         <p className={cn('text-xs', s.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>
           {s.status === 'building'
             ? `Reading part ${Math.min(s.done + 1, s.requests)} of ${s.requests}. You can leave this page.`
-            : s.status === 'failed'
-              ? `Stopped after ${s.done} of ${s.requests} parts: ${s.error}`
-              : s.built_at
-                ? `Graph built ${shortDate(s.built_at)}`
-                : 'No graph yet'}
+            : s.status === 'waiting'
+              ? 'Its graph comes next. You can leave this page.'
+              : s.status === 'failed'
+                ? `Stopped after ${s.done} of ${s.requests} parts: ${s.error}`
+                : s.built_at
+                  ? `Graph built ${shortDate(s.built_at)}`
+                  : 'No graph yet'}
         </p>
       </div>
-      {s.status === 'building' ? (
-        <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Building" />
+      {s.status === 'building' || s.status === 'waiting' ? (
+        <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label={s.status === 'building' ? 'Building' : 'Waiting'} />
       ) : confirming ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">

@@ -57,10 +57,12 @@ def notice_for(lines: list[Line], source_type: str) -> str | None:
 
 
 class IngestionService:
-    def __init__(self, sources: SourceRepository, vectors: VectorStore, graph=None) -> None:
+    def __init__(self, sources: SourceRepository, vectors: VectorStore, graph=None,
+                 graphs=None) -> None:
         self.sources = sources
         self.vectors = vectors
         self.graph = graph  # GraphRepository, or None when Neo4j is not set up
+        self.graphs = graphs  # GraphService, to build the graph of what was added; or None
 
     # ---------- step 1: create ----------
 
@@ -118,8 +120,18 @@ class IngestionService:
                 return None, await asyncio.to_thread(loader, data, source.doc_name)
 
         await self._process(source, load)
+        await self._build_graphs([source])
 
     async def process_url(self, source: Source) -> None:
+        await self._read_url(source)
+        await self._build_graphs([source])
+
+    async def _build_graphs(self, sources: list[Source]) -> None:
+        """Last, so nobody waits for it: the sources can be searched already."""
+        if self.graphs is not None:
+            await self.graphs.build_new([s.id for s in sources])
+
+    async def _read_url(self, source: Source) -> None:
         async def load() -> tuple[str | None, list[Line]]:
             try:
                 return await fetch_url(source.url)
@@ -140,12 +152,13 @@ class IngestionService:
                 try:
                     if await self.sources.get(source.id) is None:
                         continue  # deleted while it waited
-                    await self.process_url(source)
+                    await self._read_url(source)
                 except Exception:  # e.g. the database: the other pages may still work
                     log.exception("could not process source=%s", source.id)
                 await asyncio.sleep(SITE_PAUSE_SECONDS)
 
         await asyncio.gather(*(worker() for _ in range(SITE_PAGES_AT_ONCE)))
+        await self._build_graphs(sources)
 
     async def _process(self, source: Source, load) -> None:
         try:

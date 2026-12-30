@@ -17,6 +17,8 @@ def _text(limit: int, least: int = 0):
 class AssistantSettings(BaseModel):
     business_name: _text(80) = ""  # empty: BUSINESS_NAME from the server's settings
     tone: Tone = "friendly"
+    greeting: _text(200) = ""  # opens a new chat and answers "Hello"; empty: the built-in one
+    fallback: _text(400) = ""  # said when nothing was found; empty: the built-in text
     starter_questions: list[_text(150)] = Field(default_factory=list, max_length=MAX_STARTERS)
     instructions: _text(1000) = ""
 

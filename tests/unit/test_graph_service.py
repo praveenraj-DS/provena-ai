@@ -11,7 +11,7 @@ from app.schemas.graph import Graph, GraphEdge, GraphNode
 from app.schemas.sources import ChunkMetadata, Source
 from app.services import graph_service
 from app.services.graph_service import BATCH, MAX_REQUESTS, GraphService, find_quote, parse_graph, topic_key
-from tests.factories import FakeSourceRepo
+from tests.factories import FakeUsage, FakeSourceRepo
 
 
 def chunk(n, text, source="s1"):
@@ -180,6 +180,7 @@ class GraphRepo:
 def make(monkeypatch):
     monkeypatch.setattr(neo4j, "is_configured", lambda: True)
     monkeypatch.setattr(graph_service, "_builds", {})
+    monkeypatch.setattr(graph_service, "_waiting", set())
     monkeypatch.setattr(graph_service, "_build_slot", asyncio.Semaphore(1))
 
     def _make(llm=None, chunks=BATCH * 2 + 1, status="ready"):
@@ -294,3 +295,71 @@ def test_answer_graph_puts_the_topics_the_answer_names_first(make):
         ("pro plan", True), ("sso", False), ("other 0", False)]
     assert len(graph.nodes) == graph_service.MAX_ANSWER_NODES
     assert [e.target for e in graph.edges] == ["sso"]  # links to topics left out are too
+
+
+# ---------- graphs of new documents ----------
+
+
+def with_new(make, sizes, llm=None, used=0, limit=30):
+    """A service with new sources n0, n1, ... of so many passages."""
+    service = make(llm)
+    service.usage, service.auto_limit = FakeUsage(used), limit
+    for i, chunks in enumerate(sizes):
+        service.sources.items[f"n{i}"] = Source(id=f"n{i}", doc_name=f"{i}.pdf", source_type="pdf",
+                                                status="ready", chunk_count=chunks)
+    asyncio.run(service.build_new([f"n{i}" for i in range(len(sizes))]))
+    return service
+
+
+def test_new_documents_get_a_graph_within_the_daily_limit(make):
+    # 1, 4 and 1 requests, with 2 left today: the second does not fit.
+    service = with_new(make, [1, BATCH * 4, 1], used=28)
+    assert sorted(service.graph.saved) == ["n0", "n2"] and service.usage.spent == 30
+    overview = asyncio.run(service.overview(None))
+    assert (overview.auto_limit, overview.auto_left) == (30, 0)
+    assert {s.source_id: s.status for s in overview.sources}["n1"] == "none"
+
+
+def test_no_automatic_graph_when_switched_off_too_large_or_not_ready(make):
+    assert with_new(make, [1], limit=0).llm.calls == 0
+    service = with_new(make, [BATCH * MAX_REQUESTS + 1], limit=1000)
+    assert service.llm.calls == service.usage.spent == 0
+    service.sources.items["n0"].status = "failed"
+    asyncio.run(service.build_new(["n0", "deleted"]))
+    assert service.llm.calls == 0
+
+
+def test_automatic_graphs_stop_at_the_first_ai_error(make):
+    service = with_new(make, [1, 1, 1], LLM(None, LLMError()))
+    assert list(service.graph.saved) == ["n0"] and service.llm.calls == 2
+    states = {s.source_id: s.status for s in asyncio.run(service.overview(None)).sources}
+    assert (states["n1"], states["n2"]) == ("failed", "none")
+
+
+def test_waiting_documents_are_shown_as_waiting(make):
+    seen = []
+
+    class Watching(LLM):
+        async def complete_json(self, messages, max_tokens=0):
+            seen.append({s.source_id: s.status for s in (await service.overview(None)).sources})
+            return await super().complete_json(messages)
+
+    service = make(Watching())
+    service.usage, service.auto_limit = FakeUsage(), 30
+    for i in ("n0", "n1"):
+        service.sources.items[i] = Source(id=i, doc_name=i, source_type="pdf", status="ready",
+                                          chunk_count=1)
+    asyncio.run(service.build_new(["n0", "n1"]))
+    assert (seen[0]["n0"], seen[0]["n1"], seen[1]["n0"], seen[1]["n1"]) == (
+        "building", "waiting", "ready", "building")
+
+
+def test_passages_stored_a_moment_ago_are_waited_for(make):
+    service = make(chunks=2)
+    fetch, slow = service.vectors.fetch, [[], ["s1:0"]]
+
+    async def late(ids):
+        return await fetch(slow.pop(0) if slow else ids)
+    service.vectors.fetch = late
+    asyncio.run(build(service))
+    assert service.graph.saved["s1"][0].passages == ["s1:0"] and slow == []

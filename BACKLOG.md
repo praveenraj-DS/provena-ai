@@ -15,6 +15,8 @@ Enhancements are discussed and agreed here before any code is written.
 - **Settings page** (moved up from Step 3): business name, tone, starter questions, own instructions,
   for each person. Status: live since 2026-12-30.
 - **Missing answers and quick answers** (from Step 2). Status: live since 2026-12-30.
+- **Greeting and fallback messages, settings for any kind of user, graphs built by themselves when
+  something is added** (up to a daily limit). Status: live since 2026-12-30.
 - **Step 1, better chat.** Status: live since 2026-12-30.
   - Follow-up questions: "and how much does it cost?" is understood from the questions before it.
   - Starter questions: visitors see what they can ask (`STARTER_QUESTIONS`).

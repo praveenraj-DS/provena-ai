@@ -4,6 +4,7 @@ from datetime import timedelta
 import pytest
 
 from app.core.errors import IngestionError, NotFound
+from app.services.ingestion import pipeline
 from app.services.ingestion.loaders import Line
 from app.services.ingestion.pipeline import MAX_FILE_BYTES, IngestionService
 from tests.factories import FakeSourceRepo, FakeVectorStore, make_pdf
@@ -209,3 +210,28 @@ def test_a_nearly_empty_web_page_gets_a_note(service, repo, monkeypatch, no_wait
     source = run(service.create_url_source(None, "https://acme.test/"))
     run(service.process_url(source))
     assert "JavaScript" in repo.items[source.id].notice
+
+
+def test_graphs_are_built_after_reading_in_the_order_added(monkeypatch):
+    built = []
+
+    class Graphs:
+        async def build_new(self, ids):
+            built.append([(i, repo.items[i].status) for i in ids])
+
+    async def page(url):
+        return "Title", [Line(number=1, text="Some text about " + url)]
+
+    monkeypatch.setattr(pipeline, "fetch_url", page)
+    monkeypatch.setattr(pipeline, "SITE_PAUSE_SECONDS", 0)
+    repo = FakeSourceRepo()
+    service = IngestionService(repo, FakeVectorStore(), graphs=Graphs())
+
+    async def go():
+        file = await service.create_file_source(None, "a.txt", b"Hello there")
+        await service.process_file(file, b"Hello there")
+        pages = await service.create_url_sources(None, ["https://a.test/1", "https://a.test/2"])
+        await service.process_urls(pages)
+        return file, pages
+    file, pages = run(go())
+    assert built == [[(file.id, "ready")], [(p.id, "ready") for p in pages]]

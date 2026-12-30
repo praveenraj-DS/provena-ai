@@ -137,7 +137,7 @@ export function useGraphSources() {
     queryFn: api.graphSources,
     // While one is being built, follow its progress.
     refetchInterval: (query) =>
-      query.state.data?.sources.some((s) => s.status === 'building') ? 3000 : false,
+      query.state.data?.sources.some((s) => s.status === 'building' || s.status === 'waiting') ? 3000 : false,
   })
 }
 

@@ -58,12 +58,13 @@ _ABOUT = re.compile(
     r"help|what can i ask( you)?|how does this work|are you (a )?(bot|human|ai))$")
 
 
-def smalltalk_reply(message: str) -> str | None:
-    """A friendly reply when the message is only small talk, else None."""
+def smalltalk_reply(message: str, greeting: str = "") -> str | None:
+    """A friendly reply when the message is only small talk, else None.
+    `greeting`: the owner's own answer to "Hello"."""
     text = re.sub(r"[^\w\s']", " ", message.lower().replace("’", "'"))
     text = re.sub(r"\s+", " ", text).strip()
     if _GREETING.match(text):
-        return "Hi! How can I help you today?"
+        return greeting or "Hi! How can I help you today?"
     if _HOW_ARE_YOU.match(text):
         return "I'm doing well, thanks for asking! How can I help you today?"
     if _THANKS.match(text):
@@ -437,7 +438,7 @@ class ChatService:
     async def answer_generally(self, message: str, history: Sequence[ChatTurn] = (),
                                style: AssistantSettings = DEFAULT_STYLE) -> ChatResponse:
         """An answer without documents, marked as such: no citations, found=False."""
-        reply = smalltalk_reply(message)
+        reply = smalltalk_reply(message, style.greeting)
         if reply:
             return ChatResponse(answer=reply, found=False, intent="smalltalk")
         messages = [{"role": "system", "content": GENERAL_PROMPT.format(**_style(style))}]
@@ -460,7 +461,7 @@ class ChatService:
     async def answer(self, message: str, source_ids: list[str] | None = None,
                      history: Sequence[ChatTurn] = (),
                      style: AssistantSettings = DEFAULT_STYLE) -> ChatResponse:
-        reply = smalltalk_reply(message)
+        reply = smalltalk_reply(message, style.greeting)
         if reply:
             log.info("chat intent=smalltalk")
             return ChatResponse(answer=reply, found=False, intent="smalltalk")
@@ -475,7 +476,7 @@ class ChatService:
             # Nothing related in the sources: no LLM call (CHAT-5).
             log.info("chat intent=%s found=false llm=no top_score=%.2f filtered=%s",
                      intent, top, source_ids is not None)
-            return ChatResponse(answer=NOT_FOUND_ANSWER, found=False, intent=intent)
+            return ChatResponse(answer=style.fallback or NOT_FOUND_ANSWER, found=False, intent=intent)
 
         relevant = await self._with_neighbours(relevant, whole_section=bool(others))
         contradicting = {c.id for c, _ in others}
@@ -490,6 +491,8 @@ class ChatService:
                 log.warning("invalid model output (attempt %d/%d): %s",
                             attempt, self.max_attempts, exc.__class__.__name__)
                 continue
+            if not response.found and style.fallback:
+                response.answer = style.fallback
             if response.found and others:
                 response.answer += _differs_note(others)
                 response.citations += [_to_citation(c) for c, _ in others]

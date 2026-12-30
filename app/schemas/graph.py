@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 TOPIC_TYPES = ("topic", "person", "organization", "product", "place", "date", "money")
 TopicType = Literal["topic", "person", "organization", "product", "place", "date", "money"]
-GraphStatus = Literal["none", "building", "ready", "failed"]
+GraphStatus = Literal["none", "waiting", "building", "ready", "failed"]
 
 
 class Topic(BaseModel):
@@ -69,6 +69,9 @@ class SourceGraph(BaseModel):
 
 class GraphOverview(BaseModel):
     configured: bool
+    # AI requests a day that build graphs of new documents by themselves; 0: off.
+    auto_limit: int = 0
+    auto_left: int = 0
     sources: list[SourceGraph]
 
 

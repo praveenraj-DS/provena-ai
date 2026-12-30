@@ -1,8 +1,9 @@
 """Knowledge graph: topics in the documents and how they are linked.
 
-Built on request, not on upload: each batch of passages is one request to the
-language model, and those are shared with visitors' questions. A build runs in
-the background, one at a time, and is saved only when complete. If it fails
+Each batch of passages is one request to the language model, and those are
+shared with people's questions. So new documents get a graph by themselves only
+until a daily limit (`build_new`); any other is built on request. A build runs
+in the background, one at a time, and is saved only when complete. If it fails
 half way (for example at the daily limit), "Build" continues where it stopped,
 as long as the server has not restarted.
 """
@@ -18,9 +19,11 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.clients import neo4j
+from app.core.config import get_settings
 from app.core.errors import IngestionError, NotFound, ProvenaError
 from app.repositories.graph_repo import GraphRepository
 from app.repositories.source_repo import SourceRepository
+from app.repositories.usage_repo import UsageRepository
 from app.repositories.vector_store import VectorStore
 from app.schemas.chat import RetrievedChunk
 from app.schemas.graph import (TOPIC_TYPES, Graph, GraphOverview, Link, Passage, SourceGraph,
@@ -251,6 +254,7 @@ class Build:
 # Builds in progress or stopped half way, by source id. In memory: like the
 # rate limits, this needs a single server process.
 _builds: dict[str, Build] = {}
+_waiting: set[str] = set()  # new sources whose graph comes next
 _build_slot = asyncio.Semaphore(1)
 
 
@@ -260,12 +264,15 @@ def requests_for(source: Source) -> int:
 
 class GraphService:
     def __init__(self, sources: SourceRepository, vectors: VectorStore, llm,
-                 graph: GraphRepository, pause: float = PAUSE_SECONDS) -> None:
+                 graph: GraphRepository, pause: float = PAUSE_SECONDS,
+                 usage: UsageRepository | None = None) -> None:
         self.sources = sources
         self.vectors = vectors
         self.llm = llm
         self.graph = graph
         self.pause = pause
+        self.usage = usage  # None: no automatic graphs
+        self.auto_limit = get_settings().graph_auto_requests_per_day if usage else 0
 
     async def _ready(self, owner: str | None) -> list[Source]:
         return [s for s in await self.sources.list(owner) if s.status == "ready"]
@@ -279,11 +286,15 @@ class GraphService:
             item = SourceGraph(source_id=s.id, doc_name=s.doc_name, requests=requests_for(s))
             if s.id in built:
                 item.status, item.built_at, item.done = "ready", built[s.id], item.requests
+            if s.id in _waiting:
+                item.status = "waiting"
             if build := _builds.get(s.id):
                 item.status = "building" if build.running else "failed"
                 item.done, item.error = len(build.parts), build.error
             out.append(item)
-        return GraphOverview(configured=True, sources=out)
+        left = max(0, self.auto_limit - await self.usage.used()) if self.auto_limit else 0
+        return GraphOverview(configured=True, sources=out, auto_limit=self.auto_limit,
+                             auto_left=left)
 
     async def _source_ids(self, owner: str | None, source_id: str | None) -> list[str]:
         # Only their own sources that exist: a graph left behind by a failed delete stays hidden.
@@ -333,6 +344,7 @@ class GraphService:
         if total > MAX_REQUESTS:
             raise IngestionError(f"This source is too large for a graph: it needs {total} AI "
                                  f"requests, and the limit is {MAX_REQUESTS}.")
+        _waiting.discard(source_id)
         build = _builds.get(source_id)
         if build and build.running:
             return None
@@ -341,6 +353,35 @@ class GraphService:
         else:
             _builds[source_id] = Build(total=total)
         return source
+
+    async def build_new(self, source_ids: list[str]) -> None:
+        """Build the graphs of sources just added, in this order, as far as
+        today's limit allows. The sources are ready already: nothing here may fail them."""
+        if not self.auto_limit or not neo4j.is_configured():
+            return
+        chosen: list[str] = []
+        try:
+            for source_id in source_ids:
+                source = await self.sources.get(source_id)
+                if source is None or source.status != "ready":
+                    continue
+                needed = requests_for(source)
+                if needed <= MAX_REQUESTS and await self.usage.take(needed, self.auto_limit):
+                    chosen.append(source_id)
+                    _waiting.add(source_id)
+            for source_id in chosen:
+                source = await self.sources.get(source_id)
+                if source_id not in _waiting or source is None:
+                    continue  # started by hand, or deleted, while it waited
+                if await self.start(source.owner, source_id):
+                    await self.build(source)
+                    if source_id in _builds:
+                        break  # it failed, most likely at the AI limit: the others would too
+                    await asyncio.sleep(self.pause)
+        except Exception:
+            log.exception("automatic graphs stopped")
+        finally:
+            _waiting.difference_update(chosen)
 
     async def build(self, source: Source) -> None:
         """Runs in the background after `start`."""
@@ -368,6 +409,11 @@ class GraphService:
             ids = [f"{source.id}:{i}" for i in
                    range(n * BATCH, min((n + 1) * BATCH, source.chunk_count))]
             chunks = await self.vectors.fetch(ids)
+            for _ in range(3):  # passages stored a moment ago can take a few seconds to show up
+                if len(chunks) == len(ids):
+                    break
+                await asyncio.sleep(min(self.pause, 5))
+                chunks = await self.vectors.fetch(ids)
             if not chunks:
                 raise NotFound("The source's text was not found.", source_id=source.id)
             passages = "\n\n".join(f"[{i}]\n{c.text}" for i, c in enumerate(chunks, start=1))

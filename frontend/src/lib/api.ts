@@ -65,6 +65,10 @@ export interface ChatTurn {
 export interface AssistantSettings {
   business_name: string
   tone: 'friendly' | 'formal' | 'brief'
+  /** Opens a new chat. Empty: the built-in one. */
+  greeting: string
+  /** Said when the documents have no answer. Empty: the built-in text. */
+  fallback: string
   starter_questions: string[]
   instructions: string
 }
@@ -143,7 +147,7 @@ export interface SessionInfo {
 export interface SourceGraph {
   source_id: string
   doc_name: string
-  status: 'none' | 'building' | 'ready' | 'failed'
+  status: 'none' | 'waiting' | 'building' | 'ready' | 'failed'
   /** AI requests a full build needs, and how many are done. */
   requests: number
   done: number
@@ -153,6 +157,9 @@ export interface SourceGraph {
 
 export interface GraphOverview {
   configured: boolean
+  /** AI requests a day that build graphs of new documents by themselves; 0: off. */
+  auto_limit: number
+  auto_left: number
   sources: SourceGraph[]
 }
 

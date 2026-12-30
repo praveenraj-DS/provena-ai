@@ -13,9 +13,9 @@ import type { AssistantSettings } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 const TONES: { id: AssistantSettings['tone']; label: string; example: string }[] = [
-  { id: 'friendly', label: 'Friendly', example: '“Yes, we do! Delivery takes 3 days.”' },
-  { id: 'formal', label: 'Formal', example: '“Yes. Delivery takes three days.”' },
-  { id: 'brief', label: 'Short', example: '“Yes, 3 days.”' },
+  { id: 'friendly', label: 'Friendly', example: '“Sure! The meeting starts at 10 am.”' },
+  { id: 'formal', label: 'Formal', example: '“The meeting begins at 10:00 am.”' },
+  { id: 'brief', label: 'Short', example: '“10 am.”' },
 ]
 const STARTERS = 4
 const MAX_INSTRUCTIONS = 1000
@@ -53,12 +53,12 @@ function SettingsForm({ saved }: { saved: AssistantSettings }) {
     <Card className="max-w-2xl">
       <CardContent>
         <form onSubmit={submit} className="space-y-7">
-          <Field id="business" label="Business name" hint="The name your assistant speaks for.">
+          <Field id="business" label="Name" hint="Who your assistant speaks for: a company, a school, a team or just you.">
             <Input
               id="business"
               value={form.business_name}
               onChange={(e) => setForm({ ...form, business_name: e.target.value })}
-              placeholder="Green Leaf Store"
+              placeholder="Your name or organization"
               maxLength={80}
             />
           </Field>
@@ -89,6 +89,34 @@ function SettingsForm({ saved }: { saved: AssistantSettings }) {
           </fieldset>
 
           <Field
+            id="greeting"
+            label="Greeting message"
+            hint="Shown when a new chat opens, and the reply when someone says hello. Leave empty for the usual one."
+          >
+            <Textarea
+              id="greeting"
+              value={form.greeting}
+              onChange={(e) => setForm({ ...form, greeting: e.target.value })}
+              placeholder="Hello! Ask me anything about these documents."
+              maxLength={200}
+            />
+          </Field>
+
+          <Field
+            id="fallback"
+            label="Fallback message"
+            hint="The reply when your documents don't have the answer. Leave empty for the usual one."
+          >
+            <Textarea
+              id="fallback"
+              value={form.fallback}
+              onChange={(e) => setForm({ ...form, fallback: e.target.value })}
+              placeholder="Sorry, I don't have that information. Please try asking in another way."
+              maxLength={400}
+            />
+          </Field>
+
+          <Field
             id="starter-0"
             label="Starter questions"
             hint="Buttons shown when a new chat opens and you have documents. Leave them empty to get suggestions from your documents."
@@ -103,7 +131,7 @@ function SettingsForm({ saved }: { saved: AssistantSettings }) {
                   onChange={(e) =>
                     setForm({ ...form, starter_questions: starters.map((old, n) => (n === i ? e.target.value : old)) })
                   }
-                  placeholder={i === 0 ? 'What are your delivery charges?' : `Question ${i + 1} (optional)`}
+                  placeholder={i === 0 ? 'What is this document about?' : `Question ${i + 1} (optional)`}
                   maxLength={150}
                 />
               ))}
@@ -119,7 +147,7 @@ function SettingsForm({ saved }: { saved: AssistantSettings }) {
               id="instructions"
               value={form.instructions}
               onChange={(e) => setForm({ ...form, instructions: e.target.value })}
-              placeholder="Always mention that delivery is free above ₹999."
+              placeholder="Use simple words and give a short example."
               maxLength={MAX_INSTRUCTIONS}
               className="min-h-28"
             />

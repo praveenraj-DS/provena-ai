@@ -147,3 +147,16 @@ def test_general_answers_follow_the_settings_too():
     run(ChatService(FakeSearch([]), llm).answer_generally("Capital of France?", (), style))
     system, user = (m["content"] for m in llm.calls[0])
     assert "formal tone" in system and user.endswith("Mention the cake.")
+
+
+def test_own_greeting_and_fallback_replace_the_built_in_ones():
+    style = AssistantSettings(greeting="Welcome!", fallback="Please call us.")
+    missed = '{"answer": "Not there.", "sources": [], "found": false}'
+
+    def said(message, hits=(), *outputs):
+        chat = ChatService(FakeSearch(list(hits)), FakeLLM(*outputs))
+        return run(chat.answer(message, style=style)).answer
+    assert said("Hello") == "Welcome!" and "welcome" in said("thanks").lower()
+    assert said("Is it open?") == said("Is it open?", [PRO], missed) == "Please call us."
+    general = run(ChatService(FakeSearch([]), FakeLLM()).answer_generally("Hi", (), style))
+    assert general.answer == "Welcome!"

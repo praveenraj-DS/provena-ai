@@ -16,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { keys, useAnswers, useSavedChat, useSendLead, useSources, useStarters } from '@/hooks/queries'
+import { keys, useAnswers, useAssistant, useSavedChat, useSendLead, useSources, useStarters } from '@/hooks/queries'
 import { ACCEPT, MAX_MB, useUploadFiles } from '@/hooks/useUploadFiles'
 import { api, type ChatResponse, type ChatTurn, type Citation, type SavedChat, type Source } from '@/lib/api'
 import { groupSources } from '@/lib/sites'
@@ -98,6 +98,7 @@ function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: Sav
   const picked = selected?.filter((id) => ready.some((s) => s.id === id)) ?? null
   const chosen = picked ?? ready.map((s) => s.id)
   // Nothing to search yet: the chat gives general answers and invites them to upload.
+  const assistant = useAssistant()
   const quick = useAnswers().data?.quick ?? []
   const noSources = sources.isSuccess && ready.length === 0 && quick.length === 0
   const noneSelected = ready.length > 0 && chosen.length === 0
@@ -219,10 +220,17 @@ function Conversation({ saved, graph, name, onSaved }: ChatProps & { saved?: Sav
   if (messages.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-4 pb-[12vh]">
-        <h1 className="text-center text-3xl tracking-tight md:text-4xl">
-          {greeting()}
-          {name ? `, ${name.split(' ')[0]}` : ''}
-        </h1>
+        {assistant.data?.greeting ? (
+          <h1 className="max-w-2xl text-center text-2xl tracking-tight break-words whitespace-pre-wrap md:text-3xl">
+            {assistant.data.greeting}
+          </h1>
+        ) : (
+          // Kept hidden while the settings load, so the text does not change in front of them.
+          <h1 className={cn('text-center text-3xl tracking-tight md:text-4xl', assistant.isPending && 'invisible')}>
+            {greeting()}
+            {name ? `, ${name.split(' ')[0]}` : ''}
+          </h1>
+        )}
         <div className="w-full max-w-2xl space-y-2">
           {composer}
           {uploads}

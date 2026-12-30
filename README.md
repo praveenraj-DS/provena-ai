@@ -46,7 +46,7 @@ header `X-Admin-Key: <ADMIN_API_KEY>`. `GET /health` shows whether MongoDB is re
 - **Answers**: questions the documents could not answer, most asked first, and the quick answers typed for them.
 - **Graph** (optional): topics in the documents and their links; click one to see the text behind it.
 - **Leads**: search, "Hot only" filter (score 60+), CSV export, details panel.
-- **Settings**: business name, tone, starter questions and own instructions, for each person.
+- **Settings**: name, tone, greeting, fallback message (when nothing was found), starter questions and own instructions, for each person.
 
 ### Leads in the chat
 
@@ -77,6 +77,7 @@ to `CORS_ORIGINS` in `.env`. Preview it at `/widget-demo.html`.
 | `STARTER_QUESTIONS` | (empty) | Up to 4 example questions shown as buttons before the first message, separated by `\|`, until someone sets their own in **Settings** |
 | `RETRIEVAL_MIN_SCORE` | 0.15 | Passages below this match score are ignored |
 | `RETRIEVAL_EXPAND_TOP` / `_BEFORE` / `_AFTER` | 2 / 1 / 3 | For the best matches, also send the model the chunks just before and after them, so a question about a section sees the whole section |
+| `GRAPH_AUTO_REQUESTS_PER_DAY` | 30 | AI requests a day, for everyone together, that build graphs of new documents by themselves; 0 switches it off |
 | `CORS_ORIGINS` | `[]` | Websites allowed to use the widget, e.g. `["https://www.example.com"]` or `https://a.com, https://b.com` |
 | `RATE_LIMIT_PER_MINUTE` | 20 | Chat + lead requests per visitor IP per minute (the owner's console is exempt) |
 | `ADMIN_FAILS_PER_MINUTE` | 10 | Wrong admin keys per IP before a one-minute lockout |
@@ -109,10 +110,13 @@ names both but does not say how they are related.
 
 1. Create a free instance at [Neo4j Aura](https://console.neo4j.io) and download its credentials.
 2. Set `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` and `NEO4J_DATABASE`, then restart.
-3. Open **Graph** and press **Build graph** next to a document. This uses about one Groq request per
-   8 passages, from the same daily allowance as visitors' questions, so it never runs by itself.
 
-After updating a document, build its graph again. Neo4j deletes free instances after 30 days without
+New documents and web pages then get a graph by themselves once they are ready to search. This uses about
+one Groq request per 8 passages (at least one per web page), from the same daily allowance as chat, so it
+stops at `GRAPH_AUTO_REQUESTS_PER_DAY`; a document that does not fit in what is left is skipped. Press
+**Build graph** in **Graph** for those, for older documents, and after a server restart in the middle of a build.
+
+An updated document gets a new graph the same way. Neo4j deletes free instances after 30 days without
 use; nothing is lost, because the graph can be rebuilt from the documents.
 
 ### Security

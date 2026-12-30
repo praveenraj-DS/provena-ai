@@ -2,7 +2,7 @@ import json
 from functools import lru_cache
 from typing import Annotated
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     neo4j_username: str = "neo4j"
     neo4j_password: SecretStr = SecretStr("")
     neo4j_database: str = ""  # empty: the server's default database
+    # New documents get a graph by themselves until this many AI requests are
+    # used in a day (UTC); the rest stay free for chat. 0 switches it off.
+    graph_auto_requests_per_day: int = Field(default=30, ge=0)
 
     @field_validator("cors_origins", mode="before")
     @classmethod

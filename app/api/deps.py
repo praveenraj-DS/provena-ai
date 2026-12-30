@@ -24,6 +24,7 @@ from app.repositories.graph_repo import GraphRepository
 from app.repositories.lead_repo import LeadRepository
 from app.repositories.settings_repo import SettingsRepository
 from app.repositories.source_repo import SourceRepository
+from app.repositories.usage_repo import UsageRepository
 from app.repositories.vector_store import VectorStore
 from app.services.answer_service import AnswerService
 from app.services.chat_service import ChatService
@@ -43,8 +44,10 @@ Database = Annotated[AsyncDatabase, Depends(get_db)]
 
 
 def get_ingestion_service(db: Database) -> IngestionService:
-    graph = GraphRepository() if neo4j.is_configured() else None
-    return IngestionService(SourceRepository(db), VectorStore(get_index), graph)
+    if not neo4j.is_configured():
+        return IngestionService(SourceRepository(db), VectorStore(get_index))
+    return IngestionService(SourceRepository(db), VectorStore(get_index), GraphRepository(),
+                            get_graph_service(db))
 
 
 Ingestion = Annotated[IngestionService, Depends(get_ingestion_service)]
@@ -87,7 +90,8 @@ Leads = Annotated[LeadService, Depends(get_lead_service)]
 
 
 def get_graph_service(db: Database) -> GraphService:
-    return GraphService(SourceRepository(db), VectorStore(get_index), GroqLLM(), GraphRepository())
+    return GraphService(SourceRepository(db), VectorStore(get_index), GroqLLM(), GraphRepository(),
+                        usage=UsageRepository(db))
 
 
 Graphs = Annotated[GraphService, Depends(get_graph_service)]

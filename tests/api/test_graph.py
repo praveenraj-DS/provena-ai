@@ -20,7 +20,7 @@ def test_says_so_when_not_set_up(app, client, admin_headers):
     app.dependency_overrides[get_graph_service] = lambda: GraphService(
         FakeSourceRepo(), FakeVectorStore(), None, None)
     assert client.get(f"{BASE}/sources", headers=admin_headers).json() == {
-        "configured": False, "sources": []}
+        "configured": False, "sources": [], "auto_limit": 0, "auto_left": 0}
 
 
 def test_deleting_a_source_works_when_the_graph_database_is_down():
